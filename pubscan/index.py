@@ -240,6 +240,10 @@ class TableClass():
         # can be told apart (grep -v "\\[crawler")
         crawler = crawler_name(self.environ.get("HTTP_USER_AGENT", ""))
         mark = f" [crawler {crawler}]" if crawler else ""
+        # the site the visitor came from, as the page sends it with the first network request of a visit: "[via www.google.com]"
+        via = re.sub(r"[^a-z0-9.-]", "", str(self.pars.get("via", "") or "").lower())[:60]
+        if via:
+            mark += f" [via {via}]"
         search_log.info(f"{datetime.datetime.now()} [{self.ip}]{mark}: {clean_for_log(message)}")
 
     def __init__(self, environ, start_response):
@@ -580,9 +584,9 @@ class TableClass():
                     name = GRAPH.name(aid)
                     affiliation = GRAPH.affiliation(aid)
                     place = f" ({affiliation[0]})" if affiliation else ""
-                    head = {"title": f"{name}: co-authorship network | pubScan",
-                            "description": f"The research network of {name}{place}: {n:,} publication{'s' if n != 1 else ''}, co-authors and collaborators, "
-                                           f"with their clusters, topics and joint papers. An interactive co-authorship network from OpenAlex and ORCID data, on pubScan.",
+                    head = {"title": f"{name}: collaboration network and co-authors | pubScan",
+                            "description": f"The collaboration network of {name}{place}: {n:,} publication{'s' if n != 1 else ''}, co-authors and collaborators, "
+                                           f"with their clusters, topics and joint papers. An interactive co-authorship network (research network, publication network) from OpenAlex and ORCID data, on pubScan.",
                             "url": SITE_URL + pages_module.author_path(name, GRAPH.orcid(aid))}
                     shown = pubs[:MAX_PUBS_PER_AUTHOR].tolist()
                     coauthors, n_coauthors = self.top_coauthors(aid, MAX_PAGE_COAUTHORS)

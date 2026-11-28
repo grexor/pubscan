@@ -43,12 +43,12 @@
 
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 
-    <meta name="description" content="Explore scientific publication networks with pubScan. Visualize researcher collaborations, discover co-authors, analyze publication connections and explore scientific communities using OpenAlex data. Free and open source.">
-    <meta name="keywords" content="pubScan, co-authorship network, co authorship network, coauthorship network, publication network, collaboration network, PubMed, OpenAlex, ORCID, scientific collaboration, research visualization, academic graph, open science, papers network, science network, scientists network">
+    <meta name="description" content="Explore scientific co-authorship networks and publication networks with pubScan. Visualize researcher collaborations, discover co-authors, analyze publication connections and explore scientific communities using OpenAlex data. Free and open source.">
+    <meta name="keywords" content="pubScan, scientific co-authorship network, scientific coauthorship network, co-authorship network, co authorship network, coauthorship network, publication network, research network, collaboration network, collaborators network, PubMed, OpenAlex, ORCID, scientific collaboration, research visualization, academic graph, open science, papers network, science network, scientists network">
     <meta name="robots" content="index, follow">
     <!-- canonical -->
     <meta property="og:title" content="pubScan – Scientific Publication &amp; Co-Authorship Network Explorer">
-    <meta property="og:description" content="Explore scientific publication networks with pubScan. Visualize researcher collaborations, discover co-authors, analyze publication connections and explore scientific communities using OpenAlex data. Free and open source.">
+    <meta property="og:description" content="Explore scientific co-authorship networks and publication networks with pubScan. Visualize researcher collaborations, discover co-authors, analyze publication connections and explore scientific communities using OpenAlex data. Free and open source.">
     <meta property="og:image" content="https://raw.githubusercontent.com/grexor/pubscan/main/web/pubscan_splash.jpg">
     <meta property="og:url" content="https://pubscan.org">
     <meta name="twitter:card" content="summary_large_image">
@@ -1078,6 +1078,11 @@
             navigator.clipboard.writeText(window.location.href).catch(err => alert("Failed to copy URL: " + err));
         }
 
+        // the site the visitor came from (host name only, "www.google.com"), sent with the first network request of the
+        // visit so that the search log shows which searches arrive from a search engine; empty for visits from pubScan itself
+        var visit_via = "";
+        try { const h = document.referrer ? new URL(document.referrer).hostname : ""; if (h && h !== location.hostname) visit_via = h; } catch (e) {}
+
         function get_author_network(query) {
             hide_splash();
             hide_center_info();
@@ -1115,7 +1120,8 @@
             abortController = new AbortController();
             signal = abortController.signal;
 
-            fetch("/gw/index.py?action=get_author_network&author=" + encodedQuery + "&year_from=" + years.from + "&year_to=" + years.to + "&response_type=json&datetime=" + datetime, { signal: signal }).then(response =>
+            const via_now = visit_via; visit_via = "";
+            fetch("/gw/index.py?action=get_author_network&author=" + encodedQuery + "&year_from=" + years.from + "&year_to=" + years.to + "&response_type=json&datetime=" + datetime + (via_now ? "&via=" + encodeURIComponent(via_now) : ""), { signal: signal }).then(response =>
             {
                 const reader = response.body.getReader();
                 const decoder = new TextDecoder();
@@ -1164,8 +1170,8 @@
                                     {
                                         const center_node = nodes_all.find(node => String(node.id).toUpperCase() === String(current_center).toUpperCase());
                                         if (center_node) {
-                                            set_page_head(center_node.label + ": co-authorship network | pubScan",
-                                                "The research network of " + center_node.label + (center_node.aff ? " (" + center_node.aff + ")" : "") + ": publications, co-authors and collaborators, with their clusters, topics and joint papers. An interactive co-authorship network from OpenAlex and ORCID data, on pubScan.",
+                                            set_page_head(center_node.label + ": collaboration network and co-authors | pubScan",
+                                                "The collaboration network of " + center_node.label + (center_node.aff ? " (" + center_node.aff + ")" : "") + ": publications, co-authors and collaborators, with their clusters, topics and joint papers. An interactive co-authorship network (research network, publication network) from OpenAlex and ORCID data, on pubScan.",
                                                 "/" + encodeURIComponent((center_node.label + " " + center_node.id).replace(/ /g, "_")));
                                         }
                                     }
@@ -2151,7 +2157,7 @@ function swap_pub_mobile() {
 </div>
 <div class="ab_section">
     <h2>What is a co-authorship network?</h2>
-    <p class="ab_lead">A co-authorship network is a map of scientific collaboration. Every <b>node</b> is a researcher, and an <b>edge</b> connects two researchers who have written at least one publication together. Looking at the network of one scientist shows at a glance who their closest collaborators are, which research groups they belong to, and how those groups are connected.</p>
+    <p class="ab_lead">A scientific co-authorship network is a map of collaboration in research. It is also called a coauthorship network, a publication network, a research network or a collaboration network: the network of a researcher and their collaborators. Every <b>node</b> is a researcher, and an <b>edge</b> connects two researchers who have written at least one publication together. Looking at the network of one scientist shows at a glance who their closest collaborators are, which research groups they belong to, and how those groups are connected.</p>
     <figure class="ab_figure">
         <img src="pubscan_splash.jpg" width="1856" height="1236" alt="A co-authorship network in pubScan: the central author in red, co-authors in colored clusters, the publication list on the right" loading="lazy">
         <figcaption>A network in pubScan: the searched author in the center, co-authors grouped into colored clusters, and the publications of the selected author on the right.</figcaption>

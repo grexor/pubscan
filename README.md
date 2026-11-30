@@ -83,4 +83,6 @@ pubScan is free software, Copyright (C) 2025-2026 Gregor Rot, under the GNU Affe
 ## Love it? Want to support the project?
 Follow me on [Bluesky](https://bsky.app/profile/grexor.bsky.social), star the [GitHub repository](https://github.com/grexor/pubscan) and spread the word :-) Thanks
 
+pubScan is free and shows no advertising. If you would like to help with the costs of the server and the storage, you can [support the project](https://buy.stripe.com/4gMeVefBz1Sb9ba1S4e3e00) with a contribution of any size.
+
 Questions, ideas or bug reports: open an issue on GitHub.

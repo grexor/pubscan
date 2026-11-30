@@ -123,7 +123,7 @@ search_log.setLevel(logging.INFO)
 search_log.propagate = False
 if not search_log.handlers:
     try:
-        _handler = logging.handlers.RotatingFileHandler(log_filename, maxBytes=20 * 1024 * 1024, backupCount=3, encoding="utf-8")
+        _handler = logging.handlers.RotatingFileHandler(log_filename, maxBytes=20 * 1024 * 1024, backupCount=20, encoding="utf-8")
     except OSError:
         _handler = logging.StreamHandler(sys.stderr)
     _handler.setFormatter(logging.Formatter("%(message)s"))

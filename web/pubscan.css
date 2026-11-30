@@ -757,21 +757,61 @@ a:hover i {
     }
 }
 
-/* footer: the pubScan notice on the left stays on one line; the disclaimer on the right takes the room that is
-   left (at most 750 px) and gets smaller type in narrower desktop windows, so that both stay inside the bar */
+/* footer: the pubScan notice on the left (two lines that never wrap) and the disclaimer on the right, which takes
+   the room that is left. In narrower windows the disclaimer goes first, then the optional words of the second line */
+#div_bottom .bottom_row {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    height: 46px;
+    padding-right: 15px;
+}
+
 #div_bottom .bottom_notice {
     white-space: nowrap;
     flex-shrink: 0;
+    max-width: 100%;
+    overflow: hidden;
+    line-height: 20px;
+}
+
+#div_bottom .bottom_links {
+    font-size: 13px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#div_bottom .foot_sep {
+    margin: 0 7px;
+    color: rgb(190, 190, 190);
 }
 
 #div_bottom .bottom_disclaimer {
-    max-width: 750px;
-    font-size: 13px;
+    flex: 1 1 0;
+    min-width: 0;
+    margin-left: auto;
+    max-width: 520px;
+    text-align: right;
+    color: #aaaaaa;
+    font-size: 12px;
+    line-height: 15px;
 }
 
-@media only screen and (max-width: 1250px) {
+@media only screen and (max-width: 1150px) {
     #div_bottom .bottom_disclaimer {
         font-size: 11px;
         line-height: 13px;
+    }
+}
+
+@media only screen and (max-width: 900px) {
+    #div_bottom .bottom_disclaimer {
+        display: none;
+    }
+}
+
+@media only screen and (max-width: 620px) {
+    #div_bottom .foot_opt {
+        display: none;
     }
 }

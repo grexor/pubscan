@@ -11,6 +11,7 @@ Security notes
   search (every token quoted, parameterized query) or the search log (no shell, control chars stripped)
 - network builds are limited per client and server-wide so one visitor cannot occupy every worker thread
 """
+import hashlib
 import json
 import math
 import os
@@ -162,6 +163,70 @@ class ConcurrencyLimiter:
 
 network_limiter = ConcurrencyLimiter(MAX_CONCURRENT_NETWORKS, MAX_CONCURRENT_PER_IP)
 
+class Likes():
+    """The likes of the site (the heart in the page header): one per browser. The page gives every browser a
+    random id of its own (kept in the browser's storage) and sends it with a like. The likes are kept in a small
+    text file next to the data, one line per like with the time and a salted hash of that id (no client address
+    is stored); the first line holds the salt, and a like taken back is a line with "-" before the hash. The file is read once, the count lives in memory
+    (the WSGI daemon runs as one process), and every new like is one appended line."""
+
+    def __init__(self, path):
+        self.path = path
+        self.lock = threading.Lock()
+        self.keys = set()
+        self.salt = ""
+        try:
+            with open(path, encoding="utf-8") as f:
+                for line in f:
+                    fields = line.split()
+                    if len(fields) == 3 and fields[0] == "#" and fields[1] == "salt":
+                        self.salt = fields[2]
+                    elif len(fields) >= 2 and not line.startswith("#"):
+                        if fields[-1].startswith("-"):
+                            self.keys.discard(fields[-1][1:])
+                        else:
+                            self.keys.add(fields[-1])
+        except (OSError, TypeError): # no file yet, or no data folder
+            pass
+
+    def append(self, line):
+        fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+        try:
+            os.write(fd, line.encode("utf-8"))
+        finally:
+            os.close(fd)
+
+    def key(self, who):
+        return hashlib.sha256((self.salt + " " + who).encode("utf-8")).hexdigest()[:24]
+
+    def state(self, who):
+        with self.lock:
+            return {"likes": len(self.keys), "liked": bool(who) and bool(self.salt) and self.key(who) in self.keys}
+
+    def add(self, who):
+        """Counts the like of this browser, once. Raises OSError when the file cannot be written."""
+        with self.lock:
+            if not self.salt:
+                salt = os.urandom(16).hex()
+                self.append(f"# salt {salt}\n")
+                self.salt = salt
+            key = self.key(who)
+            if key not in self.keys:
+                self.append(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S}\t{key}\n")
+                self.keys.add(key)
+            return {"likes": len(self.keys), "liked": True}
+
+    def remove(self, who):
+        """Takes the like of this browser back, if there is one."""
+        with self.lock:
+            key = self.key(who) if self.salt else ""
+            if key in self.keys:
+                self.append(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S}\t-{key}\n")
+                self.keys.discard(key)
+            return {"likes": len(self.keys), "liked": False}
+
+likes = Likes(os.environ.get("pubscan_likes") or (os.path.join(DATA_DIR, "likes.tab") if DATA_DIR else None))
+
 def client_ip(environ):
     """Client address for logs and limits. The host reverse proxy appends the real address as the
     last X-Forwarded-For entry (anything before it was sent by the client and is not trusted)."""
@@ -226,6 +291,9 @@ class TableClass():
         "topic_suggest": ("topic_suggest", True),
         "topic_authors": ("topic_authors", True),
         "author_topics": ("author_topics", True),
+        "get_likes": ("get_likes", True),
+        "like": ("like", True),
+        "unlike": ("like", True),
         "page": ("page", "html"),
     }
 
@@ -287,6 +355,8 @@ class TableClass():
         headers = [('Content-type', content_type), ('X-Content-Type-Options', 'nosniff')]
         if is_json == "html":
             headers.append(('Cache-Control', 'no-cache'))   # as for the static page: browsers ask before reusing a copy
+        if action in ("get_likes", "like", "unlike"):
+            headers.append(('Cache-Control', 'no-store'))
 
         if method == "HEAD": # headers only, no work
             self.start("200 OK", headers)
@@ -314,6 +384,33 @@ class TableClass():
         status_string = f"""pubscan v3.5 {datetime.datetime.now()}
 """
         return [self.return_string(status_string)]
+
+    def like_id(self):
+        """The random id the page made for this browser (32 hex characters), or "" when none or another value is sent."""
+        value = str(self.pars.get("b", "") or "")
+        return value if re.fullmatch(r"[0-9a-f]{32}", value) else ""
+
+    def get_likes(self):
+        """Number of likes of the site, and whether this browser has given one."""
+        return [self.return_string(json.dumps(likes.state(self.like_id())) + "\n")]
+
+    def like(self):
+        """A like from the heart in the page header, or (action unlike) a like taken back with a second click. Only the page's own script can send it: the request must
+        carry the header X-Pubscan-Like, which a link or an image on another site cannot set, and crawlers
+        and scripts are not counted."""
+        if self.environ.get("HTTP_X_PUBSCAN_LIKE") != "1":
+            raise BadRequest("likes are given with the heart on the page")
+        who = self.like_id()
+        if not who:
+            raise BadRequest("the like carries no browser id")
+        if crawler_name(self.environ.get("HTTP_USER_AGENT", "")):
+            return [self.return_string(json.dumps(likes.state(who)) + "\n")]
+        try:
+            state = likes.remove(who) if self.pars.get("action") == "unlike" else likes.add(who)
+        except (OSError, TypeError) as e:
+            self.log(f"like not stored: {e}")
+            state = likes.state(who)
+        return [self.return_string(json.dumps(state) + "\n")]
 
     def get_update_date(self):
         """When the publications were taken from the OpenAlex snapshot (shown in the page header)."""

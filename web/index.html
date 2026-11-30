@@ -27,7 +27,7 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 
-    <link rel="stylesheet" href="pubscan.css?v=202611224">
+    <link rel="stylesheet" href="pubscan.css?v=202611301">
     <link rel="stylesheet" href="statics/fa/css/all.min.css">
     <link rel="stylesheet" href="statics/css/tippy.css">
 
@@ -95,6 +95,22 @@
         .header_actions a.links { display: inline-flex; align-items: center; line-height: 1; }
         .header_actions a.links i { margin-right: 7px; font-size: 14px; }
         /* the star button is drawn a tenth larger; it grows to the left, so its right edge keeps the distance */
+        /* the like: a heart, the word and the number of likes; red and filled once given, a second click takes it back */
+        #btn_like #like_count { margin-left: 6px; padding: 1px 7px; border-radius: 9px; background: rgba(255, 255, 255, 0.22); font-size: 13px; }
+        #btn_like #like_count:empty { display: none; }
+        #btn_like.liked i { color: #ff8fa3; }
+        /* phone: heart and number only, a larger heart to tap */
+        html.phone #btn_like #like_label { display: none; }
+        html.phone #btn_like i { font-size: 17px; margin-right: 0; }
+        html.phone #btn_like #like_count { margin-left: 5px; }
+        html.phone #btn_like { padding: 6px 2px; }
+        html.phone .header_actions { gap: 16px; }
+        html.phone .share_word { display: none; }     /* the share icon alone: the room goes to the title */
+        html.phone #btn_share i { font-size: 17px; margin-right: 0; }
+        html.phone #btn_share { padding: 6px 2px; }
+        @media (max-width: 340px) { html.phone #div_top:has(.graph_title:not(:empty)) #like_count { display: none; } }
+        @media (max-width: 1150px) { #btn_like #like_label { display: none; } #btn_like #like_count { margin-left: 0; } }     /* narrower windows: heart and number */
+        @media (max-width: 1050px) { .header_actions .share_long { display: none; } }
         #btn_github_stars { display: inline-flex; align-items: center; line-height: 1; transform: scale(1.1); transform-origin: right center; }
         /* menu of the network bar: with less room first "Center" and "Log", then all buttons show their icon only */
         @media (max-width: 1509px) { #mene_right_2 .menu_label_last { display: none; } }
@@ -140,8 +156,9 @@
                      the GitHub star button is drawn later by its script and must not move anything -->
                 <div class="header_actions">
                     <span id="btn_github_stars"><a class="github-button" href="https://github.com/grexor/pubscan" data-icon="octicon-star" data-size="medium" data-show-count="true" aria-label="Star pubScan on GitHub">pubScan</a></span>
+                    <a id="btn_like" href="javascript:void(0)" onclick="return like_pubscan();" class="links" title="Like pubScan"><i class="far fa-heart"></i><span id="like_label">Like</span><span id="like_count"></span></a>
                     <a id="btn_feedback" href="https://github.com/grexor/pubscan/issues/new" onclick="return open_feedback();" class="links" title="An idea, a problem, a correction: tell me"><i class="far fa-comment-dots"></i>Feedback</a>
-                    <a id=btn_share href='javascript:url_to_clip();' class="links" title="Copy the address of this page"><i class="fas fa-share-alt"></i>Share<span class="share_long">&nbsp;Network</span></a>
+                    <a id=btn_share href='javascript:url_to_clip();' class="links" title="Copy the address of this page"><i class="fas fa-share-alt"></i><span class="share_word">Share</span><span class="share_long">&nbsp;Network</span></a>
                 </div>
             </div>
 
@@ -224,18 +241,14 @@
     <div id="mynetwork" tabindex="0"></div>
 
     <div id="div_bottom">
-        <div style="display: flex; width: 100%;">
-            <div class="bottom_notice" style="text-align: left; padding: 2px;">
+        <div class="bottom_row">
+            <div class="bottom_notice">
                 <!-- the pubScan notice: it must stay visible in every copy and modified version (NOTICE.md) -->
                 <a href='https://pubscan.org' id="link_changelog" title="What's new: the change log" onclick="return open_changelog();">pubScan v3.5</a> &copy; 2025&ndash;2026 <a href='https://grexor.github.io' target=_grexor>Gregor Rot</a>, Open Source (<a href='https://www.gnu.org/licenses/agpl-3.0.html' target='_agpl' title='Free software under the GNU Affero General Public License, version 3, without any warranty'>AGPL-3.0</a>) at <a href='https://github.com/grexor/pubscan' target='_pubscan_github'>GitHub</a><br>
-                <div style='font-size: 13px;'>You like this? Support by following me on <a href='https://bsky.app/profile/grexor.bsky.social' target=_bluesky>Bluesky</a>, Star the <a href='https://github.com/grexor/pubscan' target='_pubscan_github'>GitHub repository</a>, or <a href='https://buy.stripe.com/4gMeVefBz1Sb9ba1S4e3e00' target='_blank' rel='noopener' title='pubScan is free: a contribution helps to pay for the server'>support the server costs</a>. Ideas or problems? <a href="https://github.com/grexor/pubscan/issues/new" onclick="return open_feedback();">Give feedback</a></div>
+                <div class="bottom_links"><span class="foot_opt">Like it? </span>Follow on <a href='https://bsky.app/profile/grexor.bsky.social' target=_bluesky>Bluesky</a><span class="foot_sep">&middot;</span><a href='https://github.com/grexor/pubscan' target='_pubscan_github'>Star on GitHub</a><span class="foot_sep">&middot;</span><a href='https://buy.stripe.com/cNi6oI2ON1Sb1II0O0e3e01' target='_blank' rel='noopener' title='pubScan is free: a contribution helps to pay for the server'>Support the server costs</a><span class="foot_opt"><span class="foot_sep">&middot;</span><a href="https://github.com/grexor/pubscan/issues/new" onclick="return open_feedback();">Give feedback</a></span></div>
             </div>
-            <div style="text-align: right; padding: 2px; padding-right: 15px; flex-grow: 1; font-size: 12px; padding-top: 8px;">
-                <table border="0" class="bottom_disclaimer" style='margin-left: auto; text-align: right; color: #aaaaaa;'>
-                    <tr><td>
-                        This site parses data from <a href="https://openalex.org" target=_new>OpenAlex</a>. The authors of pubScan make no guarantees regarding the accuracy, completeness, or timeliness of the data and accept no liability for any errors, omissions, or outcomes resulting from its use.
-                    </td></tr>
-                </table>
+            <div class="bottom_disclaimer">
+                Data from <a href="https://openalex.org" target=_new>OpenAlex</a>, shown as it is: no guarantee of accuracy, completeness or timeliness, and no liability for errors or for outcomes of its use.
             </div>
         </div>
     </div>
@@ -958,6 +971,39 @@
         }
 
       }
+
+        // the like of the site: the heart in the header shows the number of likes; one like per browser, a second click
+        // takes it back. Every browser gets a random id of its own, kept in its storage, which tells the server whose like it is
+        var like_id_value = "";
+        function like_id() {
+            if (like_id_value) return like_id_value;
+            try { like_id_value = localStorage.getItem("pubscan_like_id") || ""; } catch (e) {}
+            if (!/^[0-9a-f]{32}$/.test(like_id_value)) {
+                const bytes = new Uint8Array(16);
+                (window.crypto || window.msCrypto).getRandomValues(bytes);
+                like_id_value = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+                try { localStorage.setItem("pubscan_like_id", like_id_value); } catch (e) {}
+            }
+            return like_id_value;
+        }
+        function show_likes(state) {
+            if (!state || typeof state.likes !== "number") return;
+            const button = document.getElementById("btn_like");
+            const liked = !!state.liked;
+            button.classList.toggle("liked", liked);
+            button.querySelector("i").className = (liked ? "fas" : "far") + " fa-heart";
+            document.getElementById("like_label").textContent = liked ? "Liked" : "Like";
+            document.getElementById("like_count").textContent = state.likes > 0 ? state.likes.toLocaleString("en-US") : "";
+            button.title = liked ? "You like pubScan. Thank you! (click again to take it back)" : "Like pubScan";
+        }
+        function get_likes() {
+            fetch("/gw/index.py?action=get_likes&b=" + like_id()).then(r => r.json()).then(show_likes).catch(() => {});
+        }
+        function like_pubscan() {
+            const undo = document.getElementById("btn_like").classList.contains("liked");   // a second click takes the like back
+            fetch("/gw/index.py?action=" + (undo ? "unlike" : "like") + "&b=" + like_id(), { headers: { "X-Pubscan-Like": "1" } }).then(r => r.json()).then(show_likes).catch(() => {});
+            return false;
+        }
 
         function get_update_date() {
             fetch("/gw/index.py?action=get_update_date").then(response =>
@@ -2022,6 +2068,7 @@
         }
 
         get_update_date();
+        get_likes();
         update_network_controls(); // no network yet
 
         if (!isMobile()) { // year filter is desktop only
@@ -2187,7 +2234,7 @@ function swap_pub_mobile() {
     <h2>Where the data comes from</h2>
     <p class="ab_lead">Publications, authorship and topics come from <a href="https://openalex.org">OpenAlex</a>, the open catalog of scholarly works. Authors are identified by their <a href="https://orcid.org">ORCID iD</a>, and are shown under the name of their ORCID record. Nothing is collected from users; pubScan needs no account.</p>
     <p>pubScan is open source (<a href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL-3.0</a>): the code that extracts the data and serves the networks is on <a href="https://github.com/grexor/pubscan">GitHub</a>. The whole data set is held in memory as compact arrays, which is why a network appears in well under a second.</p>
-    <p>pubScan is free and shows no advertising. If it is useful to you, you can <a href="https://buy.stripe.com/4gMeVefBz1Sb9ba1S4e3e00" target="_blank" rel="noopener">support the project</a>: a contribution of any size helps to pay for the server and the storage.</p>
+    <p>pubScan is free and shows no advertising. If it is useful to you, you can <a href="https://buy.stripe.com/cNi6oI2ON1Sb1II0O0e3e01" target="_blank" rel="noopener">support the project</a>: a contribution of any size helps to pay for the server and the storage.</p>
 </div>
 <div class="ab_section">
     <h2>Questions and answers</h2>
@@ -2218,7 +2265,7 @@ function swap_pub_mobile() {
 <div class="splash_foot ab_foot">
     Love it? <a id="btn_share2" href='javascript:url_to_clip()'>Share pubScan</a> with fellow scientists, and have a look at the
     source code of <a href='https://github.com/grexor/pubscan' target="_github">pubScan on GitHub</a>.
-    pubScan is free: you can <a href='https://buy.stripe.com/4gMeVefBz1Sb9ba1S4e3e00' target="_blank" rel="noopener">support the server costs</a>.
+    pubScan is free: you can <a href='https://buy.stripe.com/cNi6oI2ON1Sb1II0O0e3e01' target="_blank" rel="noopener">support the server costs</a>.
     An idea, a problem or a correction? <a href="https://github.com/grexor/pubscan/issues/new" onclick="return open_feedback();">Leave feedback</a>.
 </div>
 </div>

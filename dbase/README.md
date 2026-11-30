@@ -108,8 +108,12 @@ The search box is public, so the backend treats every parameter as hostile (see 
 
 * all parameters come from the query string; request bodies are never read and POST/PUT get `405`
 * actions are dispatched through an explicit table (`version`, `get_update_date`, `get_author_network`,
-  `get_author_publications`, `author_suggest`, `suggest`, `topic_suggest`, `topic_authors`, `author_topics`);
+  `get_author_publications`, `author_suggest`, `suggest`, `topic_suggest`, `topic_authors`, `author_topics`, `get_likes`, `like`, `unlike`);
   anything else is `404`
+* the likes (the heart in the page header) are kept in `db/likes.tab`: one line per like with the time and a
+  salted hash of the random id the page gives every browser (a like taken back is a line with `-` before the
+  hash), one like per browser and no client address; a like needs the request header `X-Pubscan-Like`, which
+  only the page's own script sends, and crawlers are not counted. Keep the file when the data in `db/` is replaced
 * the search log is written by Python (no shell); the client address is the last `X-Forwarded-For` entry,
   which the host proxy appends (`RequestHeader unset X-Forwarded-For` in `apache/pubscan.org.ssl.conf` drops
   client-sent values); it rotates at 20 MB and keeps the 20 last files (`search.log.1` is the newest of them)

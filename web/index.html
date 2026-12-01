@@ -265,6 +265,21 @@
 
         // HTML-escape text before it goes into innerHTML: author names and titles come from OpenAlex,
         // search strings from the URL; none of them is trusted markup
+        // A network request the server refuses as busy (503: too many at the same moment, on the whole server or from
+        // one address, which a university or company can share) is sent once more after a moment; only a second
+        // refusal reaches the page as an error.
+        function fetch_network(url, options) {
+            return fetch(url, options).then(response => {
+                if (response.status !== 503) return response;
+                return new Promise((resolve, reject) => {
+                    const timer = setTimeout(() => resolve(fetch(url, options)), 1200);
+                    if (options && options.signal) {
+                        options.signal.addEventListener("abort", () => { clearTimeout(timer); reject(new DOMException("Aborted", "AbortError")); }, { once: true });
+                    }
+                });
+            });
+        }
+
         function esc(text) {
             return String(text ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
         }
@@ -1167,7 +1182,7 @@
             signal = abortController.signal;
 
             const via_now = visit_via; visit_via = "";
-            fetch("/gw/index.py?action=get_author_network&author=" + encodedQuery + "&year_from=" + years.from + "&year_to=" + years.to + "&response_type=json&datetime=" + datetime + (via_now ? "&via=" + encodeURIComponent(via_now) : ""), { signal: signal }).then(response =>
+            fetch_network("/gw/index.py?action=get_author_network&author=" + encodedQuery + "&year_from=" + years.from + "&year_to=" + years.to + "&response_type=json&datetime=" + datetime + (via_now ? "&via=" + encodeURIComponent(via_now) : ""), { signal: signal }).then(response =>
             {
                 const reader = response.body.getReader();
                 const decoder = new TextDecoder();
@@ -1353,18 +1368,21 @@
             const rec = data.value;
             if (rec.type === "topic") {
                 item.classList.add("ac_topic");
-                item.innerHTML = '<i class="fas fa-tags"></i>' + esc(rec.term.name) + '<span class="ac_meta">' + esc(topic_kind_label(rec.term)) + ' · '
-                    + format_count(rec.term.n_pubs) + ' publications · show the top authors</span>';
+                // on phones only the number of publications is kept of the grey note (ac_long is hidden there)
+                item.innerHTML = '<i class="fas fa-tags"></i>' + esc(rec.term.name) + '<span class="ac_meta"><span class="ac_long">' + esc(topic_kind_label(rec.term)) + ' · </span>'
+                    + format_count(rec.term.n_pubs) + ' publications<span class="ac_long"> · show the top authors</span></span>';
             } else if (rec.type === "topic_author") {
                 item.classList.add("ac_topic_author");
-                item.innerHTML = esc(rec.label) + '<span class="ac_meta">' + format_count(rec.n) + (rec.n === 1 ? ' publication' : ' publications') + ' on it</span>';
+                // on phones the name and the number of publications; the ORCID iD is left out there (a name is always shown with it elsewhere)
+                item.innerHTML = (rec.name ? esc(rec.name) + '<span class="ac_long"> ' + esc(rec.orcid) + '</span>' : esc(rec.label))
+                    + '<span class="ac_meta">' + format_count(rec.n) + (rec.n === 1 ? ' publication' : ' publications') + '<span class="ac_long"> on it</span></span>';
             } else {
                 item.innerHTML = esc(rec.label);
             }
         }
     },
     resultsList: {
-        maxResults: 12
+        maxResults: 16
     },
     events: {
         input: {
@@ -1439,16 +1457,19 @@
         }
     }, true);
 
-    // server answer {"authors": ["Name ORCID", ...], "topic": term|null, "topic_authors": [{orcid, name, n, year}, ...]}
+    // server answer {"authors": ["Name ORCID", ...], "topics": [term with authors: [{orcid, name, n, year}, ...], ...], "topic": the first topic|null}
     // -> one list: name matches, then the topic itself (opens the ranked author list) and its top authors
     function suggestion_items(data) {
         const names = [], topic = [];
         for (const name of (data && data.authors) || []) names.push({ type: "author", label: name });
-        if (data && data.topic) {
-            topic.push({ type: "topic", label: data.topic.name, term: data.topic });
-            for (const a of data.topic_authors || []) topic.push({ type: "topic_author", label: (a.name || a.orcid) + " " + a.orcid, n: a.n, year: a.year });
+        const found = (data && data.topics) || [];
+        // a phone shows about six rows: with several topics only the topics are listed (a tap opens the author list)
+        const with_authors = found.length === 1 || !document.documentElement.classList.contains("phone");
+        for (const t of found) {
+            topic.push({ type: "topic", label: t.name, term: t });
+            for (const a of with_authors ? (t.authors || []) : []) topic.push({ type: "topic_author", label: (a.name || a.orcid) + " " + a.orcid, name: a.name || "", orcid: a.orcid, n: a.n, year: a.year });
         }
-        // the topic and its top authors come first, then the names that happen to match
+        // the topics, each followed by its top authors, come first, then the names that happen to match
         return topic.concat(names);
     }
 
@@ -1752,7 +1773,7 @@
     #hero_search_slot .autoComplete_wrapper > input:hover { box-shadow: 0 3px 14px rgba(40, 60, 90, 0.16); }
     #hero_search_slot .autoComplete_wrapper > input:focus { border-color: #6f9be8; box-shadow: 0 0 0 3px rgba(111, 155, 232, 0.22), 0 2px 10px rgba(40, 60, 90, 0.10); }
     #hero_search_slot .autoComplete_wrapper > input:focus::placeholder { font-size: 16px; padding: 0; }
-    #hero_search_slot #div_search_input .autoComplete_wrapper > ul { width: auto; left: 0; right: 0; max-height: 300px; text-align: left; }
+    #hero_search_slot #div_search_input .autoComplete_wrapper > ul { width: auto; left: 0; right: 0; max-height: max(300px, min(540px, calc(100vh - 500px))); text-align: left; }   /* room for three topics with their authors where the window allows */
     #hero_search_slot .autoComplete_wrapper > ul > li { font-size: 1rem; padding: 0.4rem 0.8rem; }
     #div_splash .ab_about .ab_button i { margin-right: 8px; font-size: 13px; }
     #div_splash .ab_about a.ab_button, #div_splash .ab_about a.ab_button:hover { color: #ffffff; }
@@ -1862,7 +1883,8 @@
     .autoComplete_wrapper > ul > li.ac_topic_author + li:not(.ac_topic_author) { border-top: 1px solid #eeeeee; margin-top: 0.4rem; padding-top: 0.5rem; }
     .autoComplete_wrapper > ul > li.ac_topic i { margin-right: 6px; }
     .autoComplete_wrapper > ul > li.ac_topic_author { padding-left: 1.6rem; }
-    #div_search_input .autoComplete_wrapper > ul { width: 540px; right: auto; }
+    html.phone .autoComplete_wrapper > ul > li .ac_long { display: none; }   /* a phone row has room for the name and the count only */
+    #div_search_input .autoComplete_wrapper > ul { width: 540px; right: auto; max-height: min(540px, calc(100vh - 140px)); }
     body.mobile #div_search_input .autoComplete_wrapper > ul { width: auto; right: 0; }
 
     /* topic results: the authors publishing most on a topic, shown in the network area */
@@ -2159,7 +2181,7 @@ function swap_pub_mobile() {
                 <input id="topic_year_from" placeholder="year" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="active since year"></span>
         </div>
         <div id="div_topics_results"><!-- ssr:topics_results --><!-- /ssr:topics_results --></div>
-        <div class="topics_hint">The top authors of the topic: researchers are ranked by their number of publications tagged with this OpenAlex topic or keyword. Click a name to open the co-authorship network.</div>
+        <div class="topics_hint">The top authors of the topic: researchers are ranked by their number of publications tagged with this OpenAlex topic or keyword (preprints are not counted). Click a name to open the co-authorship network.</div>
     </div>
 </div>
 
@@ -2246,7 +2268,7 @@ function swap_pub_mobile() {
     <details><summary>Why is a co-author or a joint publication missing?</summary><ul><li><b>No ORCID iD.</b> Only authors who carry an ORCID iD on the publication are in pubScan, so a paper with ten authors may show three of them.</li><li><b>Limits of a network.</b> It shows up to 100 authors and 1,000 edges. The header of the Co-authors panel tells how many co-authors there are in all, for example &ldquo;99 of 1,166&rdquo;.</li><li><b>Newest publications only.</b> pubScan works with the newest 300 publications of every author. A joint paper that is older than that for one of the two authors is not counted, which matters for very prolific authors.</li><li><b>Year slider.</b> With a range of years set, only the publications of those years count.</li></ul></details>
     <details><summary>What does the year slider do?</summary><p>It restricts the network to the publications of the chosen years: the co-authors, the joint publications, the weights and the publication lists are all taken from those years only. The ends of the slider are the first and the last publication year of the central author.</p></details>
     <div class="ab_qa_group">Topics, names and affiliations</div>
-    <details><summary>How are the authors of a topic ranked?</summary><p>By the number of their publications that carry the topic. OpenAlex gives every publication up to three topics out of about 4,500, and a number of keywords; pubScan counts them per author. A topic list shows the first 100 authors, and <i>active since</i> keeps only those whose newest publication on the topic is from that year or later.</p><p>The ranking counts publications. It says nothing about their quality or impact, and it includes only authors with an ORCID iD. In the Topics panel of an author, &ldquo;#12&rdquo; next to a topic means the author is twelfth on its list.</p></details>
+    <details><summary>How are the authors of a topic ranked?</summary><p>By the number of their publications that carry the topic. OpenAlex gives every publication up to three topics out of about 4,500, and a number of keywords; pubScan counts them per author. Preprints are left out of this count, because they can be posted in any number; the Topics panel of an author counts them. A topic list shows the first 100 authors, and <i>active since</i> keeps only those whose newest publication on the topic is from that year or later.</p><p>The ranking counts publications. It says nothing about their quality or impact, and it includes only authors with an ORCID iD. In the Topics panel of an author, &ldquo;#12&rdquo; next to a topic means the author is twelfth on its list.</p></details>
     <details><summary>Where do names and affiliations come from?</summary><p><b>Names</b> are those of the ORCID record: given names and family name as the person entered them, without titles and degrees, and with the middle names OpenAlex knows. Where the record shows no name, the name of OpenAlex is used.</p><p><b>The affiliation</b> is the institution named on the author&#x27;s most recent publications in OpenAlex. It is what the papers say, not what the person states, so it can be out of date; the year is shown when it lies more than two years back.</p></details>
     <div class="ab_qa_group">The data</div>
     <details><summary>Which publications are included?</summary><p>Every work of an author with an ORCID iD that OpenAlex lists as an article, review, preprint, conference paper, book, book chapter, dissertation, editorial, letter or report, and every work with a PubMed id. Data sets, software and peer reviews are left out. When OpenAlex holds a journal article and its preprint as two records, the paper is counted once.</p></details>
@@ -2595,6 +2617,15 @@ function swap_pub_mobile() {
             <a class="changelog_close" href="#" onclick="close_changelog(); return false;" title="Close"><i class="fas fa-times"></i></a>
         </div>
         <div class="changelog_body">
+
+            <div class="changelog_entry">
+                <div class="changelog_date">December 2026</div>
+                <div class="changelog_title">Topic lists without preprints, more topics in the search box</div>
+                <ul>
+                    <li><b>Top authors of a topic</b> &mdash; the list of the authors publishing most on a topic no longer counts preprints, which can be posted in any number; journal articles, reviews, conference papers, books and the other publication types count as before. The Topics panel of an author still counts every publication.</li>
+                    <li><b>Several topics while you type</b> &mdash; the search box suggests up to three matching topics and keywords (e.g. <i>RNA protein</i>: &ldquo;RNA and protein synthesis mechanisms&rdquo; and &ldquo;RNA-binding protein&rdquo;), each with its leading authors, instead of only the best match.</li>
+                </ul>
+            </div>
 
             <div class="changelog_entry">
                 <div class="changelog_date">November 2026</div>

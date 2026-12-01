@@ -51,7 +51,7 @@ The server reads three things from `db/`, all built by `openalex/update.sh` (int
 | Path | Size | Content | Built by |
 |---|---|---|---|
 | `db/graph/` | 12.4 GB | authors, who wrote what, years, ids and the compressed titles (memory-mapped arrays) | `openalex/db_graph.py`; the main affiliation of every author (four small files, 62 MB) is added by `openalex/db_affiliations.py` |
-| `db/topics/` | 18.3 GB | publications per author and topic, in both directions (memory-mapped arrays) | `openalex/db_topics.py` |
+| `db/topics/` | 18.0 GB | publications per author and topic, in both directions (memory-mapped arrays); the direction "authors of a topic" does not count preprints | `openalex/db_topics.py` |
 | `db/names.db` | 1.8 GB | SQLite FTS5 index of the author names for the search box | `openalex/db_names.py` |
 
 There is no database of publications any more: networks and publication lists come from the arrays in `db/graph/`.
@@ -119,8 +119,8 @@ The search box is public, so the backend treats every parameter as hostile (see 
   client-sent values); it rotates at 20 MB and keeps the 20 last files (`search.log.1` is the newest of them)
 * input limits: author parameter 200 chars and must end with an ORCID iD, at most 300 publications per
   author in a network or a publication list, autocomplete 100 chars / 8 tokens with every FTS5 token quoted
-* at most 6 network builds run at the same time, 2 per client address; further requests get `503` and the
-  page shows the message (`MAX_CONCURRENT_*` in `pubscan/index.py`)
+* at most 12 network builds run at the same time, 4 per client address; further requests get `503`, the page
+  retries once by itself and then shows the message (`MAX_CONCURRENT_*` in `pubscan/index.py`)
 * Apache (`site.conf`): no directory listings, only `web/` and `pubscan/index.py` are reachable, request
   bodies capped at 64 KB, `nosniff` / `X-Frame-Options` / `Referrer-Policy` headers, access and error logs
   rotated by size (`error.log`, `error.log.1`, ...)

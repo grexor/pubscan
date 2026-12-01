@@ -1,7 +1,7 @@
 """Build the author-topic table from works_topics.tab.gz (written by 3_publications.py).
 
-usage: python db_topics.py <works_topics.tab.gz> <works_topics_vocab.tab.gz> <graph dir> <output folder>
-       (defaults: works_topics.tab.gz works_topics_vocab.tab.gz graph topics)
+usage: python db_topics.py <works_topics.tab.gz> <works_topics_vocab.tab.gz> <graph dir> <output folder> <works.tab.gz>
+       (defaults: works_topics.tab.gz works_topics_vocab.tab.gz graph topics works.tab.gz)
 
 OpenAlex gives every work up to three topics from a fixed taxonomy (each with a subfield, field and domain)
 and about ten scored keywords. This script counts, for every author and every term, the number of the
@@ -12,17 +12,25 @@ Only works that are publications of the graph are counted, and the authors of a 
 the graph as well (author id = position in graph/orcids.npy): db_graph.py alone decides what is a publication
 and who is an author of it (exclusions.tab), so this table cannot disagree with the graph.
 
+The ranking of a term's authors leaves preprints out. The layout by term ("who publishes on X") counts only
+publications whose OpenAlex type is not one of RANK_WITHOUT (default: preprint; the types are read from
+works.tab.gz), because preprints can be posted in any number and would otherwise decide the first places. An
+author whose publications on a term are all preprints is not in the term's list. The layout by author ("what
+does this author publish on") counts every publication, preprints included, so the same pair can carry a
+smaller count in the layout by term. RANK_WITHOUT= (empty) counts everything in both layouts.
+
 Files (numpy .npy, little endian) in the output folder:
   term_off.npy      int64[T+1]   authors of term t = slice off[t]:off[t+1] of the three arrays below
-  term_authors.npy  int32[P]     graph author ids, ordered by publication count (descending) within a term
-  term_counts.npy   uint16[P]    the author's number of publications carrying the term
-  term_years.npy    int16[P]     year of the author's newest publication carrying the term (0 = unknown)
-  author_off.npy    int64[N+1]   terms of author a = slice off[a]:off[a+1] of the three arrays below (same pairs, by author)
+  term_authors.npy  int32[R]     graph author ids, ordered by publication count (descending) within a term
+  term_counts.npy   uint16[R]    the author's number of publications carrying the term, without those of RANK_WITHOUT
+  term_years.npy    int16[R]     year of the newest of these publications (0 = unknown)
+  author_off.npy    int64[N+1]   terms of author a = slice off[a]:off[a+1] of the three arrays below (all pairs, by author)
   author_terms.npy  int32[P]     term ids, ordered by publication count (descending, newest first among equals) within an author
-  author_counts.npy uint16[P]
-  author_years.npy  int16[P]
+  author_counts.npy uint16[P]    the author's number of publications carrying the term, of every type
+  author_years.npy  int16[P]     year of the newest of them
   terms.json        list of T terms: {"name", "kind": "topic"|"subfield"|"keyword", "id", "subfield", "field",
-                                      "domain", "n_authors", "n_pubs"}; the list index is the term id
+                                      "domain", "n_authors", "n_pubs"}; the list index is the term id; n_authors
+                                      and n_pubs count what the layout by term counts (without RANK_WITHOUT)
   meta.json         counts, source files and build time
 
 Memory: the (author, term) pairs never sit in memory all at once. They are spilled to disk by author range,
@@ -43,6 +51,8 @@ topics_path = sys.argv[1] if len(sys.argv) > 1 else "works_topics.tab.gz"
 vocab_path = sys.argv[2] if len(sys.argv) > 2 else "works_topics_vocab.tab.gz"
 graph_dir = sys.argv[3] if len(sys.argv) > 3 else "graph"
 out_dir = sys.argv[4] if len(sys.argv) > 4 else "topics"
+works_path = sys.argv[5] if len(sys.argv) > 5 else "works.tab.gz"
+RANK_WITHOUT = sorted({t.strip() for t in os.environ.get("RANK_WITHOUT", "preprint").split(",") if t.strip()})   # work types the ranking leaves out
 KEYWORD_MIN_SCORE = float(os.environ.get("KEYWORD_MIN_SCORE", "0.5"))
 N_PARTITIONS = 32                 # author ranges (pass 1 and 2) and term ranges (pass 3)
 TERM_BITS = 24                    # pair key = author id << TERM_BITS | term id
@@ -63,6 +73,41 @@ pub_authors = np.load(os.path.join(graph_dir, "pub_authors.npy"))            # .
 pub_authors_off = np.load(os.path.join(graph_dir, "pub_authors_off.npy"))    # the authors that db_graph.py counts, no others
 M = int(publications.shape[0])
 print(f"{N:,} authors, {M:,} publications from {graph_dir}", flush=True)
+
+
+def direct_zcat(path):
+    """(stdout of zcat for the file, the processes to wait for). zcat runs in a process of its own; a regular file is
+    read with direct I/O (dd), so that reading tens of GB does not push the data of a running server out of the
+    page cache."""
+    if stat.S_ISREG(os.stat(path).st_mode):
+        dd = subprocess.Popen(["dd", "if=" + path, "iflag=direct", "bs=4M", "status=none"], stdout=subprocess.PIPE)
+        unzip = subprocess.Popen(["zcat"], stdin=dd.stdout, stdout=subprocess.PIPE, bufsize=1 << 22)
+        dd.stdout.close()
+        return unzip, [unzip, dd]
+    unzip = subprocess.Popen(["zcat", path], stdout=subprocess.PIPE, bufsize=1 << 22)
+    return unzip, [unzip]
+
+
+# ------------------------------------------------------------------ the publications the ranking leaves out (by work type)
+unranked = np.zeros(M, dtype=bool)                # per position in `publications`
+if RANK_WITHOUT:
+    if not all(t.replace("-", "").isalpha() for t in RANK_WITHOUT):
+        raise SystemExit(f"RANK_WITHOUT must be work types: {RANK_WITHOUT}")
+    unzip, readers = direct_zcat(works_path)      # columns of works.tab.gz: work_id, pmid, doi, type, ...
+    pick = subprocess.Popen(["awk", "-F", "\t", " || ".join(f'$4 == "{t}"' for t in RANK_WITHOUT) + " { print $1 }"],
+                            stdin=unzip.stdout, stdout=subprocess.PIPE, env=dict(os.environ, LC_ALL="C"))
+    unzip.stdout.close()
+    listed = pick.stdout.read()
+    if pick.wait() != 0 or any(process.wait() != 0 for process in readers):
+        raise SystemExit(f"reading {works_path} failed")
+    typed = np.fromiter((int(w) for w in listed.split() if w.isdigit()), dtype=np.int64)
+    del listed
+    if not typed.shape[0]:
+        raise SystemExit(f"no work of type {RANK_WITHOUT} in {works_path}: is this the file the graph was built from?")
+    unranked = np.isin(publications, typed)
+    print(f"{typed.shape[0]:,} works of type {', '.join(RANK_WITHOUT)} in {works_path}; {int(unranked.sum()):,} of them are publications "
+          f"of the graph and are left out of the ranking ({time.time() - t0:.0f}s)", flush=True)
+    del typed
 
 
 # ------------------------------------------------------------------ terms: topics and subfields from the vocabulary, keywords as they appear
@@ -92,13 +137,15 @@ print(f"{len(topic_term):,} topics, {len(subfield_term):,} subfields from {vocab
 # ------------------------------------------------------------------ pass 1: stream the works, spill (author, term) keys by author range
 # The rows are read in batches: which of them are publications of the graph is one array lookup per batch, and the
 # kept rows are only collected (their authors, their terms); the pairs are formed with array operations in flush().
-part_files = [(open(os.path.join(tmp_dir, f"keys_{p}.bin"), "wb"), open(os.path.join(tmp_dir, f"years_{p}.bin"), "wb")) for p in range(N_PARTITIONS)]
-term_pubs = np.zeros(1 << TERM_BITS, dtype=np.int64)     # publications per term
+part_files = [(open(os.path.join(tmp_dir, f"keys_{p}.bin"), "wb"), open(os.path.join(tmp_dir, f"years_{p}.bin"), "wb"),
+               open(os.path.join(tmp_dir, f"ranked_{p}.bin"), "wb")) for p in range(N_PARTITIONS)]
+term_pubs = np.zeros(1 << TERM_BITS, dtype=np.int64)     # publications per term (those the ranking counts)
 buf_authors, buf_authors_n = array.array("i"), array.array("i")     # collected rows: their authors, authors per row
 buf_terms, buf_terms_n = array.array("i"), array.array("i")         # their terms, terms per row
 buf_years = array.array("h")
+buf_ranked = array.array("b")                                       # per row: 1 = the publication counts in the ranking
 buffered = 0                                                        # pairs the collected rows expand to
-n_rows = n_pubs = n_pairs = n_other_works = 0
+n_rows = n_pubs = n_pubs_ranked = n_pairs = n_other_works = 0
 NO_WORK = -(1 << 62)
 
 
@@ -113,7 +160,7 @@ def work_number(row):
 
 def flush():
     """Pair every author of a collected row with every term of that row and append the pairs (key = author and
-    term, and the year of the publication) to the files of their author ranges."""
+    term, the year of the publication, and whether it counts in the ranking) to the files of their author ranges."""
     global buffered
     if not len(buf_years):
         return
@@ -122,9 +169,10 @@ def flush():
     row_authors = np.frombuffer(buf_authors, dtype=np.int32).astype(np.int64)
     row_terms = np.frombuffer(buf_terms, dtype=np.int32).copy()
     row_years = np.frombuffer(buf_years, dtype=np.int16).copy()
-    for buf in (buf_authors, buf_authors_n, buf_terms, buf_terms_n, buf_years):   # copied: the buffers can be emptied
+    row_ranked = np.frombuffer(buf_ranked, dtype=np.int8).astype(np.uint8)
+    for buf in (buf_authors, buf_authors_n, buf_terms, buf_terms_n, buf_years, buf_ranked):   # copied: the buffers can be emptied
         del buf[:]
-    counts = np.bincount(row_terms)
+    counts = np.bincount(row_terms[np.repeat(row_ranked, terms_n) > 0])
     term_pubs[:counts.shape[0]] += counts
     reps = np.repeat(terms_n, authors_n)                               # per author entry: the number of terms of its row
     authors = np.repeat(row_authors, reps)                             # per pair
@@ -132,30 +180,23 @@ def flush():
     first_pair = np.cumsum(reps) - reps                                # per author entry: its first pair
     terms = row_terms[np.repeat(first_term - first_pair, reps) + np.arange(authors.shape[0], dtype=np.int64)]
     years = np.repeat(np.repeat(row_years, authors_n), reps)
+    ranked = np.repeat(np.repeat(row_ranked, authors_n), reps)
     assert authors.shape[0] == buffered
     keys = (authors << TERM_BITS) | terms
     ranges = authors * N_PARTITIONS // N
     del authors, terms, reps, first_term, first_pair
     order = np.argsort(ranges, kind="stable")
     bounds = np.searchsorted(ranges[order], np.arange(N_PARTITIONS + 1))
-    keys, years = keys[order], years[order]
+    keys, years, ranked = keys[order], years[order], ranked[order]
     for p in range(N_PARTITIONS):
         lo, hi = int(bounds[p]), int(bounds[p + 1])
         if hi > lo:
             part_files[p][0].write(keys[lo:hi].tobytes()); part_files[p][1].write(years[lo:hi].tobytes())
+            part_files[p][2].write(ranked[lo:hi].tobytes())
     buffered = 0
 
 
-# zcat runs in a process of its own; a regular file is read with direct I/O (dd), so that reading tens of GB does
-# not push the data of a running server out of the page cache
-if stat.S_ISREG(os.stat(topics_path).st_mode):
-    dd = subprocess.Popen(["dd", "if=" + topics_path, "iflag=direct", "bs=4M", "status=none"], stdout=subprocess.PIPE)
-    unzip = subprocess.Popen(["zcat"], stdin=dd.stdout, stdout=subprocess.PIPE, bufsize=1 << 22)
-    dd.stdout.close()
-    readers = [unzip, dd]
-else:
-    unzip = subprocess.Popen(["zcat", topics_path], stdout=subprocess.PIPE, bufsize=1 << 22)
-    readers = [unzip]
+unzip, readers = direct_zcat(topics_path)
 with io.TextIOWrapper(unzip.stdout, encoding="utf-8", newline="\n") as f:
     next(f)                # header: work_id, year, orcids, topics, keywords
     while True:
@@ -168,7 +209,7 @@ with io.TextIOWrapper(unzip.stdout, encoding="utf-8", newline="\n") as f:
         member = publications[at] == works if M else np.zeros(len(rows), dtype=bool)   # a publication of the graph? (not: type, second record of a paper, ...)
         n_other_works += int((works != NO_WORK).sum()) - int(member.sum())
         kept = np.flatnonzero(member)
-        for row, p in zip([rows[i] for i in kept.tolist()], by_work[at[kept]].tolist()):     # p: the publication number
+        for row, p, left_out in zip([rows[i] for i in kept.tolist()], by_work[at[kept]].tolist(), unranked[at[kept]].tolist()):     # p: the publication number
             try:
                 year = int(row[1]); year = year if 0 < year < 32767 else 0
             except (TypeError, ValueError):
@@ -201,6 +242,8 @@ with io.TextIOWrapper(unzip.stdout, encoding="utf-8", newline="\n") as f:
                 continue
             aids = set(pub_authors[pub_authors_off[p]:pub_authors_off[p + 1]].tolist())   # an author listed twice counts once
             n_pubs += 1
+            n_pubs_ranked += not left_out
+            buf_ranked.append(0 if left_out else 1)
             buf_authors.extend(aids); buf_authors_n.append(len(aids))
             buf_terms.extend(tids); buf_terms_n.append(len(tids))
             buf_years.append(year)
@@ -217,12 +260,13 @@ if any(process.wait() != 0 for process in readers):
 n_pairs += buffered
 flush()
 for p in range(N_PARTITIONS):
-    part_files[p][0].close(); part_files[p][1].close()
+    for f in part_files[p]:
+        f.close()
 T = len(terms)
-print(f"pass 1: {n_rows:,} rows, {n_pubs:,} publications, {n_pairs:,} raw pairs, {T:,} terms "
+print(f"pass 1: {n_rows:,} rows, {n_pubs:,} publications ({n_pubs_ranked:,} counted in the ranking), {n_pairs:,} raw pairs, {T:,} terms "
       f"({len(keyword_term):,} keywords with score >= {KEYWORD_MIN_SCORE}); {n_other_works:,} works that are not publications of the graph; "
       f"{time.time() - t0:.0f}s", flush=True)
-del publications, by_work, pub_authors, pub_authors_off
+del publications, by_work, pub_authors, pub_authors_off, unranked
 
 # ------------------------------------------------------------------ pass 2: aggregate every author range; count the pairs per author and per term
 TERM_MASK = (1 << TERM_BITS) - 1
@@ -232,27 +276,33 @@ part_pairs = []
 for p in range(N_PARTITIONS):
     keys = np.fromfile(os.path.join(tmp_dir, f"keys_{p}.bin"), dtype=np.int64)
     years = np.fromfile(os.path.join(tmp_dir, f"years_{p}.bin"), dtype=np.int16)
-    os.remove(os.path.join(tmp_dir, f"keys_{p}.bin")); os.remove(os.path.join(tmp_dir, f"years_{p}.bin"))
+    ranked = np.fromfile(os.path.join(tmp_dir, f"ranked_{p}.bin"), dtype=np.uint8)
+    for kind in ("keys", "years", "ranked"):
+        os.remove(os.path.join(tmp_dir, f"{kind}_{p}.bin"))
     part_pairs.append(0)
     if keys.shape[0] == 0:
         continue
     order = np.argsort(keys, kind="stable")
-    keys = keys[order]; years = years[order]; del order
+    keys = keys[order]; years = years[order]; ranked = ranked[order]; del order
     starts = np.flatnonzero(np.concatenate(([True], keys[1:] != keys[:-1])))
     counts = np.minimum(np.diff(np.append(starts, keys.shape[0])), 65535).astype(np.uint16)
+    rcounts = np.minimum(np.add.reduceat(ranked.astype(np.int64), starts), 65535).astype(np.uint16)   # the same without the left out publications
+    ryears = np.maximum.reduceat(np.where(ranked > 0, years, 0).astype(np.int16), starts)
     years = np.maximum.reduceat(years, starts)
-    keys = keys[starts]; del starts
+    keys = keys[starts]; del starts, ranked
     terms_of_author += np.bincount(keys >> TERM_BITS, minlength=N)
-    authors_of_term += np.bincount(keys & TERM_MASK, minlength=T)
-    np.save(os.path.join(tmp_dir, f"agg_keys_{p}.npy"), keys); np.save(os.path.join(tmp_dir, f"agg_counts_{p}.npy"), counts); np.save(os.path.join(tmp_dir, f"agg_years_{p}.npy"), years)
+    authors_of_term += np.bincount((keys & TERM_MASK)[rcounts > 0], minlength=T)
+    for kind, values in (("keys", keys), ("counts", counts), ("years", years), ("rcounts", rcounts), ("ryears", ryears)):
+        np.save(os.path.join(tmp_dir, f"agg_{kind}_{p}.npy"), values)
     part_pairs[p] = int(keys.shape[0])
-    del keys, counts, years
+    del keys, counts, years, rcounts, ryears
     print(f"  author range {p + 1}/{N_PARTITIONS} aggregated: {part_pairs[p]:,} pairs ({time.time() - t0:.0f}s)", flush=True)
-P = sum(part_pairs)
+P = sum(part_pairs)                  # pairs of the layout by author: every publication counts
+R = int(authors_of_term.sum())       # pairs of the layout by term: those with a publication the ranking counts
 
 
-def new_array(name, dtype):
-    return np.lib.format.open_memmap(os.path.join(out_dir, name + ".npy"), mode="w+", dtype=dtype, shape=(P,))
+def new_array(name, dtype, size):
+    return np.lib.format.open_memmap(os.path.join(out_dir, name + ".npy"), mode="w+", dtype=dtype, shape=(size,))
 
 
 # ------------------------------------------------------------------ pass 3: layout by author (strongest term first), spill by term range
@@ -260,25 +310,28 @@ author_off = np.zeros(N + 1, dtype=np.int64)
 author_off[1:] = np.cumsum(terms_of_author)
 np.save(os.path.join(out_dir, "author_off.npy"), author_off)
 del author_off, terms_of_author
-out_terms, out_counts, out_years = new_array("author_terms", np.int32), new_array("author_counts", np.uint16), new_array("author_years", np.int16)
+out_terms, out_counts, out_years = new_array("author_terms", np.int32, P), new_array("author_counts", np.uint16, P), new_array("author_years", np.int16, P)
 spill = [[open(os.path.join(tmp_dir, f"term_{kind}_{q}.bin"), "wb") for kind in ("terms", "authors", "counts", "years")] for q in range(N_PARTITIONS)]
 pos = 0
 for p in range(N_PARTITIONS):
     if part_pairs[p] == 0:
         continue
     keys = np.load(os.path.join(tmp_dir, f"agg_keys_{p}.npy")); counts = np.load(os.path.join(tmp_dir, f"agg_counts_{p}.npy")); years = np.load(os.path.join(tmp_dir, f"agg_years_{p}.npy"))
-    for kind in ("keys", "counts", "years"):
+    rcounts = np.load(os.path.join(tmp_dir, f"agg_rcounts_{p}.npy")); ryears = np.load(os.path.join(tmp_dir, f"agg_ryears_{p}.npy"))
+    for kind in ("keys", "counts", "years", "rcounts", "ryears"):
         os.remove(os.path.join(tmp_dir, f"agg_{kind}_{p}.npy"))
     term_ids = (keys & TERM_MASK).astype(np.int32)
     author_ids = (keys >> TERM_BITS).astype(np.int32)
     del keys
-    # for the layout by term: the pairs in author order, split by term range (stable, so a term's authors stay in author order)
+    # for the layout by term: the pairs the ranking counts, in author order, split by term range (stable, so a term's
+    # authors stay in author order), with the count and the newest year of the counted publications
     ranges = term_ids.astype(np.int64) * N_PARTITIONS // T
-    for q in np.unique(ranges).tolist():
-        pick = ranges == q
+    in_ranking = rcounts > 0
+    for q in np.unique(ranges[in_ranking]).tolist():
+        pick = in_ranking & (ranges == q)
         spill[q][0].write(term_ids[pick].tobytes()); spill[q][1].write(author_ids[pick].tobytes())
-        spill[q][2].write(counts[pick].tobytes()); spill[q][3].write(years[pick].tobytes())
-    del ranges
+        spill[q][2].write(rcounts[pick].tobytes()); spill[q][3].write(ryears[pick].tobytes())
+    del ranges, in_ranking, rcounts, ryears
     order = np.lexsort((-years.astype(np.int32), -counts.astype(np.int32), author_ids))
     n = order.shape[0]
     out_terms[pos:pos + n] = term_ids[order]; out_counts[pos:pos + n] = counts[order]; out_years[pos:pos + n] = years[order]
@@ -297,7 +350,7 @@ print(f"  layout by author written: {P:,} pairs ({time.time() - t0:.0f}s)", flus
 term_off = np.zeros(T + 1, dtype=np.int64)
 term_off[1:] = np.cumsum(authors_of_term)
 np.save(os.path.join(out_dir, "term_off.npy"), term_off)
-out_authors, out_counts, out_years = new_array("term_authors", np.int32), new_array("term_counts", np.uint16), new_array("term_years", np.int16)
+out_authors, out_counts, out_years = new_array("term_authors", np.int32, R), new_array("term_counts", np.uint16, R), new_array("term_years", np.int16, R)
 pos = 0
 for q in range(N_PARTITIONS):
     names = [os.path.join(tmp_dir, f"term_{kind}_{q}.bin") for kind in ("terms", "authors", "counts", "years")]
@@ -312,7 +365,7 @@ for q in range(N_PARTITIONS):
     out_authors[pos:pos + n] = author_ids[order]; out_counts[pos:pos + n] = counts[order]; out_years[pos:pos + n] = years[order]
     pos += n
     del order, term_ids, author_ids, counts, years
-assert pos == P
+assert pos == R
 for a in (out_authors, out_counts, out_years):
     a.flush()
 del out_authors, out_counts, out_years
@@ -322,9 +375,11 @@ for t, rec in enumerate(terms):
     rec["n_authors"] = int(authors_of_term[t]); rec["n_pubs"] = int(term_pubs[t])
 json.dump(terms, open(os.path.join(out_dir, "terms.json"), "w"), ensure_ascii=False)
 meta = {"terms": T, "topics": len(topic_term), "subfields": len(subfield_term), "keywords": len(keyword_term), "keyword_min_score": KEYWORD_MIN_SCORE,
-        "publications": n_pubs, "author_term_pairs": P, "authors": N, "graph": os.path.abspath(graph_dir),
+        "publications": n_pubs, "publications_ranked": n_pubs_ranked, "ranking_without_types": RANK_WITHOUT,
+        "author_term_pairs": P, "term_author_pairs": R, "authors": N, "graph": os.path.abspath(graph_dir),
         "source": os.path.abspath(topics_path), "source_mtime": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(os.path.getmtime(topics_path))),
+        "works": os.path.abspath(works_path) if RANK_WITHOUT else None,
         "built": time.strftime("%Y-%m-%d %H:%M:%S"), "format": 2, "author_layout": True}
 json.dump(meta, open(os.path.join(out_dir, "meta.json"), "w"), indent=1)
 total = sum(os.path.getsize(os.path.join(out_dir, f)) for f in os.listdir(out_dir))
-print(f"Author-topic table built in {out_dir}: {T:,} terms, {P:,} author-term pairs, {total / 2**30:.2f} GB, {time.time() - t0:.0f}s")
+print(f"Author-topic table built in {out_dir}: {T:,} terms, {P:,} author-term pairs ({R:,} in the ranking by term), {total / 2**30:.2f} GB, {time.time() - t0:.0f}s")

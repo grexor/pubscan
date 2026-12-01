@@ -61,10 +61,13 @@ MAX_SUGGEST_TOKENS = 8           # name/ORCID tokens used in the FTS prefix quer
 MAX_TOPIC_AUTHORS = 100          # authors returned for one topic (topic_authors)
 MAX_AUTHOR_TOPICS = 100          # terms returned for one author (author_topics)
 MAX_PAGE_COAUTHORS = max_nodes - 1   # co-authors listed in the page of an author as the server sends it: as many as the network shows
-SUGGEST_NAMES = 6                # name matches in the search box suggestions (4 when a topic matches as well)
-SUGGEST_TOPIC_AUTHORS = 5        # authors of the best matching topic in the search box suggestions
-MAX_CONCURRENT_NETWORKS = 6      # network builds running at the same time (server-wide)
-MAX_CONCURRENT_PER_IP = 2        # network builds running at the same time from one client address
+SUGGEST_NAMES = 6                # name matches in the search box suggestions (none when a topic matches)
+SUGGEST_TOPICS = 3               # matching topics / keywords in the search box suggestions
+SUGGEST_TOPIC_AUTHORS = 5        # top authors shown under a topic in the suggestions when one topic matches ...
+SUGGEST_TOPIC_AUTHORS_EACH = 3   # ... and under each of them when several match
+MAX_CONCURRENT_NETWORKS = 12     # network builds running at the same time (server-wide; the daemon has 15 threads)
+MAX_CONCURRENT_PER_IP = 4        # network builds running at the same time from one client address (a university or
+                                 # company can share one address; most of the server-wide slots stay free for others)
 
 ORCID_RE = re.compile(r"^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$")
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -761,24 +764,28 @@ class TableClass():
         return (best(direct) + best(others))[:20]
 
     def suggest(self):
-        """Autocomplete of the search box: author names matching the typed text, and the authors publishing
-        most on the best matching topic/keyword: {"authors": ["Name ORCID", ...], "topic": term or null,
-        "topic_authors": [{"orcid", "name", "n", "year"}, ...]} (no topic when the topic table is absent)."""
+        """Autocomplete of the search box: the best matching topics / keywords (at most SUGGEST_TOPICS), each with
+        the authors publishing most on it, or, when no topic matches, the author names matching the typed text
+        (name matches are not mixed into a list of topics): {"authors": ["Name ORCID", ...],
+        "topics": [term with "authors": [{"orcid", "name", "n", "year"}, ...], ...], "topic": the first of them or
+        null, "topic_authors": its authors} (no topics when the topic table is absent)."""
         text = self.pars.get("q", "")[:MAX_SUGGEST_LENGTH]
         if GRAPH is not None:
             GRAPH.refresh_exclusions()
         query, tokens = build_match_query(text)
         authors = self.author_suggestions(query, " ".join(tokens))[:SUGGEST_NAMES]
-        topic, topic_authors = None, []
+        topics = []
         if TOPICS is not None:
-            terms = TOPICS.suggest(text, limit=1, max_tokens=MAX_SUGGEST_TOKENS)
+            terms = TOPICS.suggest(text, limit=SUGGEST_TOPICS, max_tokens=MAX_SUGGEST_TOKENS)
             if terms:
-                topic = terms[0]
-                authors = authors[:4]
-                ids, counts, years = self.without_hidden(*TOPICS.authors(topic["term"]), SUGGEST_TOPIC_AUTHORS)
-                topic_authors = [{"orcid": GRAPH.orcid(a), "name": GRAPH.name(a), "n": int(c), "year": int(y) if y > 0 else None}
-                                 for a, c, y in zip(ids[:SUGGEST_TOPIC_AUTHORS].tolist(), counts[:SUGGEST_TOPIC_AUTHORS].tolist(), years[:SUGGEST_TOPIC_AUTHORS].tolist())]
-        return [self.return_string(json.dumps({"authors": authors, "topic": topic, "topic_authors": topic_authors}))]
+                authors = []          # topics found: the list shows them and their top authors, no name matches
+            n = SUGGEST_TOPIC_AUTHORS if len(terms) == 1 else SUGGEST_TOPIC_AUTHORS_EACH
+            for term in terms:
+                ids, counts, years = self.without_hidden(*TOPICS.authors(term["term"]), n)
+                topics.append(dict(term, authors=[{"orcid": GRAPH.orcid(a), "name": GRAPH.name(a), "n": int(c), "year": int(y) if y > 0 else None}
+                                                  for a, c, y in zip(ids[:n].tolist(), counts[:n].tolist(), years[:n].tolist())]))
+        first = {k: v for k, v in topics[0].items() if k != "authors"} if topics else None   # "topic", "topic_authors": the answer as it was with one topic
+        return [self.return_string(json.dumps({"authors": authors, "topics": topics, "topic": first, "topic_authors": topics[0]["authors"] if topics else []}))]
 
     # ---- topic search: OpenAlex topics / subfields / keywords -> authors (openalex/db_topics.py)
 

@@ -13,5 +13,5 @@ python 3_publications.py     # works.tab.gz, works_topics.tab.gz: the works with
 python db_graph.py works.tab.gz authors.tab.gz graph orcid_records.tab.gz          # co-authorship graph and title file (db/graph/)
 python db_affiliations.py graph authors.tab.gz                                      # main affiliation of every author (added to db/graph/)
 python db_names.py graph names.db authors.tab.gz orcid_records.tab.gz              # name index of the search box (db/names.db)
-python db_topics.py works_topics.tab.gz works_topics_vocab.tab.gz graph topics     # author-topic table for the topic search (db/topics/)
+python db_topics.py works_topics.tab.gz works_topics_vocab.tab.gz graph topics works.tab.gz   # author-topic table for the topic search (db/topics/); works.tab.gz gives the types: preprints do not count in the ranking
 python sitemap.py graph topics ../web                                               # sitemap for search engines (web/sitemap*.xml)

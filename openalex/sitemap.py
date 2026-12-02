@@ -2,7 +2,7 @@
 
 usage: python sitemap.py [graph folder [topics folder [output folder]]]      (defaults: graph topics ../web)
 
-Listed are the start page, the pages /find-collaborators and /topics, the list of every topic and subfield (/topic/<Name>), and the network of the authors
+Listed are the start page, the page /find-collaborators, the list of every topic and subfield (/topic/<Name>), and the network of the authors
 of the TOP authors publishing most on each topic (/<Name>_<ORCID>, the address the page itself
 uses). Hidden authors (hidden_authors.tab) are left out. A sitemap file holds at most 50,000 addresses, so the
 authors are spread over several files; sitemap.xml is the index of all of them and is what robots.txt names.
@@ -78,7 +78,7 @@ for old in os.listdir(out_dir):                      # files of an earlier, long
     if old.startswith("sitemap_") and old.endswith(".xml"):
         os.remove(os.path.join(out_dir, old))
 files = ["sitemap_topics.xml"]
-write(files[0], [SITE + "/", SITE + "/find-collaborators", SITE + "/topics"] + topic_urls)
+write(files[0], [SITE + "/", SITE + "/find-collaborators"] + topic_urls)
 for k in range(0, len(author_urls), PER_FILE):
     files.append(f"sitemap_authors_{k // PER_FILE + 1}.xml")
     write(files[-1], author_urls[k:k + PER_FILE])

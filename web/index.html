@@ -348,8 +348,51 @@
         function author_header_end(node) {
             const affiliation = affiliation_html(node);
             const report = node && node.id ? '<div class="pub_report"><a href="' + esc(feedback_url("data", node)) + '" target="_blank" rel="noopener" title="A publication that is not by this author, or another error: report it (opens a prepared note on GitHub)"><i class="far fa-flag"></i>Report an error</a></div>' : "";
-            return affiliation || report ? affiliation + report + "<br>" : "<br><br>";
+            const chips = node && node.id ? '<div class="pub_chips" data-orcid="' + esc(node.id) + '">' + (topic_chips_cache[String(node.id).toUpperCase()] || "") + '</div>' : "";
+            if (node && node.id) load_topic_chips(node.id);
+            return affiliation || report || chips ? affiliation + chips + report + "<br>" : "<br><br>";
         }
+
+        // ---- topic labels of an author: the main topics (TOPIC_CHIPS of them) as links to the author lists of the
+        // topics, in the header of the publication list. A label shows
+        // the author's rank on the topic when among its top authors (the hook to look), else the number of the
+        // author's publications on it. Fetched once per author (action author_topics, kind=topic). ----
+        const TOPIC_CHIPS = 4;                 // (the same number is in pubscan/pages.py)
+        const topic_chips_cache = {};          // ORCID iD -> the labels as HTML ("" none), or a pending request
+        var topic_from = "";                   // where the next topic list is opened from (for the search log of the server)
+
+        function topic_chips_html(topics) {
+            return (topics || []).filter(t => t.kind === "topic").slice(0, TOPIC_CHIPS).map(t => {
+                const n = Number(t.n).toLocaleString("en-US"), of = Number(t.n_authors || 0).toLocaleString("en-US");
+                const note = t.rank ? "#" + t.rank + '<span class="chip_long"> of ' + of + ' authors</span>' : n + '<span class="chip_long"> publication' + (t.n === 1 ? "" : "s") + '</span>';
+                const title = (t.rank ? "#" + t.rank + " of " + of + " authors by publications on this topic" : n + " publications on this topic") + ": show its top authors";
+                return '<a href="/topic/' + encodeURIComponent(t.name.replace(/ /g, "_")) + '" class="topic_chip' + (t.rank ? " topic_chip_top" : "") + '" data-topic="' + esc(t.name) + '" title="' + esc(title) + '">'
+                    + '<i class="fas fa-tags"></i>' + esc(t.name) + '<span class="chip_note">' + note + '</span></a>';
+            }).join("");
+        }
+
+        function show_topic_chips(orcid) {
+            const html = topic_chips_cache[orcid];
+            if (typeof html !== "string") return;
+            for (const box of document.querySelectorAll(".pub_chips")) if (String(box.getAttribute("data-orcid")).toUpperCase() === orcid) box.innerHTML = html;
+        }
+
+        function load_topic_chips(id) {
+            const orcid = String(id).toUpperCase();
+            if (orcid in topic_chips_cache) return;
+            topic_chips_cache[orcid] = fetch("/gw/index.py?action=author_topics&kind=topic&limit=" + TOPIC_CHIPS + "&author=" + encodeURIComponent(orcid)).then(r => r.json())
+                .then(data => { topic_chips_cache[orcid] = topic_chips_html(data && data.topics); show_topic_chips(orcid); })
+                .catch(() => { delete topic_chips_cache[orcid]; });
+        }
+
+        document.addEventListener("click", function (e) {
+            const link = e.target instanceof Element ? e.target.closest("a.topic_chip") : null;
+            if (!link || !plain_click(e)) return;
+            e.preventDefault();
+            if (typeof mobile_view !== "undefined" && mobile_view === "pub") swap_pub_mobile();   // phone: the publication list closes, the bar at the bottom is the network's again
+            topic_from = "chip";
+            open_topic_by_name(link.getAttribute("data-topic"), "");
+        });
 
         // Title, description and canonical address of the page follow what is shown: the network of an author, the
         // author list of a topic, or the start page (title and description null). The server sends the same head
@@ -420,9 +463,16 @@
 
         // the side panels of the network, one open at a time: button -> panel
         const SIDE_PANELS = { btn_log: "div_log", btn_author_topics: "div_author_topics", btn_coauthors: "div_coauthors", btn_pub: "div_pub" };
-        function toggle_side_panel(button_id) {
+        function toggle_side_panel(button_id, forced) {
             if (isMobile())
                 return;
+            if (!forced && !document.getElementById("div_topics").classList.contains("hidden")) {
+                // a topic list is shown: the panel waits until the list is left; a click on its button leaves the
+                // list now, when there is a network to go back to
+                panel_before_topics = button_id;
+                if (panel_button_clicked && globalThis.my_network) hide_topics();
+                return;
+            }
             for (const other in SIDE_PANELS) {          // the panel that is open closes
                 if (other !== button_id && document.getElementById(other).classList.contains("active")) {
                     document.getElementById(other).classList.remove("active");
@@ -434,6 +484,31 @@
             panel.scrollTop = button_id === "btn_log" ? panel.scrollHeight : 0;
             panel.classList.toggle("hidden");
         }
+        // The author list of a topic is always shown in the middle of the whole width, and no side panel lies over
+        // it: the panel that is open (publications, topics, co-authors, log) closes while the list is shown and
+        // opens again when the list is left. The panels belong to the network: a click on a panel button while a
+        // list is shown leaves the list and shows the network with that panel (toggle_side_panel()).
+        let panel_before_topics = null;      // button id of the panel to open when the list is left
+        let panel_button_clicked = false;    // a panel button was clicked just now (not the page opening a panel by itself)
+        function topics_view_changed() {
+            if (isMobile()) return;
+            const shown = !document.getElementById("div_topics").classList.contains("hidden");
+            const open = Object.keys(SIDE_PANELS).find(id => document.getElementById(id).classList.contains("active")) || null;
+            if (shown && !topics_view_changed.shown) {
+                panel_before_topics = open;
+                if (open) toggle_side_panel(open, true);
+            } else if (!shown && topics_view_changed.shown) {
+                if (panel_before_topics && !open) toggle_side_panel(panel_before_topics, true);
+                panel_before_topics = null;
+            }
+            topics_view_changed.shown = shown;
+        }
+        document.addEventListener("DOMContentLoaded", function () {
+            topics_view_changed.shown = !document.getElementById("div_topics").classList.contains("hidden");
+            new MutationObserver(topics_view_changed).observe(document.getElementById("div_topics"), { attributes: true, attributeFilter: ["class"] });
+            for (const id of Object.keys(SIDE_PANELS))
+                document.getElementById(id).addEventListener("click", function () { panel_button_clicked = true; setTimeout(function () { panel_button_clicked = false; }, 300); }, true);   // (the button's own action runs after the click event)
+        });
         function adjust_log() { toggle_side_panel("btn_log"); }
         function adjust_author_topics() { toggle_side_panel("btn_author_topics"); }
         function adjust_coauthors() { toggle_side_panel("btn_coauthors"); }
@@ -1341,7 +1416,7 @@
                     `/gw/index.py?action=suggest&q=${encodeURIComponent(query)}`,
                     { signal: autocomplete_signal }
                 );
-                const items = suggestion_items(await response.json());
+                const items = suggestion_items(await response.json(), query);
                 if (suggestion_selections !== selections_before) return [];   // something was selected meanwhile
                 suggestions_shown_for = query;
                 return items;
@@ -1371,6 +1446,9 @@
                 // on phones only the number of publications is kept of the grey note (ac_long is hidden there)
                 item.innerHTML = '<i class="fas fa-tags"></i>' + esc(rec.term.name) + '<span class="ac_meta"><span class="ac_long">' + esc(topic_kind_label(rec.term)) + ' · </span>'
                     + format_count(rec.term.n_pubs) + ' publications<span class="ac_long"> · show the top authors</span></span>';
+            } else if (rec.type === "all_topics") {
+                item.classList.add("ac_all_topics");
+                item.innerHTML = '<i class="fas fa-list"></i>' + (rec.n === 1 ? '1 topic or keyword' : 'All ' + format_count(rec.n) + ' topics and keywords') + ' matching “' + esc(rec.label) + '”';
             } else if (rec.type === "topic_author") {
                 item.classList.add("ac_topic_author");
                 // on phones the name and the number of publications; the ORCID iD is left out there (a name is always shown with it elsewhere)
@@ -1390,6 +1468,15 @@
                 const rec = event.detail.selection.value;
                 suggestion_selections++;
                 autoCompleteJS.close();
+                if (rec.type === "all_topics") {     // the typed text stays in the field; the matching topics are listed on the start page already
+                    suppressSuggestions = true;
+                    document.querySelector("#autoComplete").blur();
+                    document.querySelector("#autoComplete").value = rec.label;
+                    update_clear_button();
+                    tb_sync();
+                    tb_show();
+                    return;
+                }
                 if (rec.type === "topic") {
                     // leave the search field first, as for an author: on a phone the keyboard closes, and a word the
                     // keyboard is still composing is committed now instead of reopening the suggestions over the list
@@ -1398,6 +1485,7 @@
                     $('#mynetwork').focus();
                     document.querySelector("#autoComplete").value = rec.term.name;
                     update_clear_button();
+                    topic_from = "search";
                     show_topic_authors(rec.term);
                     return;
                 }
@@ -1459,7 +1547,7 @@
 
     // server answer {"authors": ["Name ORCID", ...], "topics": [term with authors: [{orcid, name, n, year}, ...], ...], "topic": the first topic|null}
     // -> one list: name matches, then the topic itself (opens the ranked author list) and its top authors
-    function suggestion_items(data) {
+    function suggestion_items(data, query) {
         const names = [], topic = [];
         for (const name of (data && data.authors) || []) names.push({ type: "author", label: name });
         const found = (data && data.topics) || [];
@@ -1469,6 +1557,11 @@
             topic.push({ type: "topic", label: t.name, term: t });
             for (const a of with_authors ? (t.authors || []) : []) topic.push({ type: "topic_author", label: (a.name || a.orcid) + " " + a.orcid, name: a.name || "", orcid: a.orcid, n: a.n, year: a.year });
         }
+        // on the start page, whenever topics or keywords match: a row that leads to the list of all of them on the page
+        const all = (data && data.n_terms) || 0;
+        if (all > 0 && !document.getElementById("div_splash").classList.contains("hidden"))
+            // (first on a desktop, where the list is longer than its box; last on a phone, where four rows fit)
+            topic[document.documentElement.classList.contains("phone") ? "push" : "unshift"]({ type: "all_topics", label: query, n: all });
         // the topics, each followed by its top authors, come first, then the names that happen to match
         return topic.concat(names);
     }
@@ -1756,6 +1849,32 @@
     #div_splash .ab_about .ab_hero_search_hint { font-size: 14px; color: #9a9a9a; padding: 10px 0 0 22px; }
     #div_splash .ab_about .ab_hero_search_hint a.splash_topic { margin-left: 4px; color: #2f6096; }
     #div_splash .ab_about .ab_hero_search_hint a.ab_all_topics { margin-left: 10px; }
+    /* topic browser: the fields; the topics found (of a field, or for the text of the search box) are listed above them */
+    #div_splash .ab_about .tb_count { font-size: 14px; color: #9a9a9a; margin-left: 4px; white-space: nowrap; }
+    #div_splash .ab_about .tb_fields { display: flex; flex-wrap: wrap; gap: 6px 8px; padding: 6px 0 2px 0; }
+    #div_splash .ab_about #tb_hint a { margin-left: 6px; }
+    #div_splash .ab_about #tb_hint b { font-weight: 600; color: #6a6a6a; }
+    .autoComplete_wrapper > ul > li.ac_all_topics { color: #2f6fd0; }
+    html.phone .autoComplete_wrapper > ul > li.ac_all_topics { border-top: 1px solid #eeeeee; margin-top: 0.4rem; padding-top: 0.5rem; }
+    .autoComplete_wrapper > ul > li.ac_all_topics i { margin-right: 6px; }
+    #div_splash .ab_about .tb_fields a { font-size: 14px; padding: 3px 11px; border-radius: 14px; background: #ffffff; border: 1px solid #dfe5ee; color: #4d6a8a; text-decoration: none; }
+    #div_splash .ab_about .tb_fields a:hover { background: #eef4fb; color: #1f4f80; }
+    #div_splash .ab_about .tb_fields a.active { background: rgb(77, 131, 231); border-color: rgb(77, 131, 231); color: #ffffff; }
+    #div_splash .ab_about #tb_results { margin: 2px 0 12px 0; padding: 14px 18px 10px 18px; background: #ffffff; border: 1px solid #e6e9ee; border-radius: 10px; box-shadow: 0 1px 4px rgba(40, 60, 90, 0.05); }
+    #div_splash .ab_about .tb_head { font-size: 15px; color: #6a6a6a; padding-bottom: 4px; display: flex; align-items: baseline; gap: 10px; }
+    #div_splash .ab_about .tb_head b { font-size: 18px; font-weight: 600; color: #444444; }
+    #div_splash .ab_about .tb_head a.tb_close { margin-left: auto; font-size: 14px; white-space: nowrap; }
+    #div_splash .ab_about .tb_sub { padding: 8px 0 2px 0; }
+    #div_splash .ab_about .tb_sub h3 { font-size: 16px; margin: 0; }
+    #div_splash .ab_about .tb_sub h3 a { color: #4d7aa8; text-decoration: none; }
+    #div_splash .ab_about .tb_sub h3 span { font-size: 13px; font-weight: 400; color: #a3a3a3; margin-left: 8px; }
+    #div_splash .ab_about .tb_links { margin: 0; font-size: 15px; line-height: 1.75; }
+    #div_splash .ab_about .tb_links a { display: inline-block; margin-right: 14px; text-decoration: none; }
+    #div_splash .ab_about .tb_links a:hover, #div_splash .ab_about .tb_sub h3 a:hover { text-decoration: underline; }
+    #div_splash .ab_about .tb_more { font-size: 14px; color: #9a9a9a; padding-top: 8px; }
+    html.phone #div_splash .ab_about .tb_count { display: block; margin: 4px 0 0 0; }
+    html.phone #div_splash .ab_about #tb_results { padding: 12px 12px 8px 12px; }
+    html.phone #div_splash .ab_about .tb_links { line-height: 2.1; }
     #div_splash .ab_about .ab_hero_search_label { font-size: 17px; color: #4a4a4a; padding: 0 0 10px 22px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     #div_splash .ab_about .ab_hero_search_label i { color: #6f9be8; margin-right: 7px; font-size: 14px; }
     #div_splash .ab_about .ab_hero_search_label .ab_or { color: #a8a8a8; font-size: 14px; }
@@ -1821,6 +1940,16 @@
     .pub_affiliation { margin-top: 4px; color: #7c7c7c; }
     .pub_affiliation i { color: #9aa7b8; font-size: 12px; width: 16px; margin-right: 4px; text-align: center; }
     .pub_affiliation_year { color: #a8a8a8; }
+    /* topic labels of an author (topic_chips_html()) */
+    .pub_chips { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 5px 6px; }
+    .pub_chips:empty { display: none; }
+    a.topic_chip { display: inline-block; padding: 2px 10px; border-radius: 13px; background: #eef4fb; border: 1px solid #d3e0f0; color: #2f6096; font-size: 13px; line-height: 1.5; text-decoration: none; white-space: nowrap; }
+    a.topic_chip:hover { background: #dce9f8; border-color: #b3cbe8; color: #1f4f80; }
+    a.topic_chip i { font-size: 10px; margin-right: 5px; color: #6f9be8; }
+    a.topic_chip .chip_note { margin-left: 7px; color: #8a97a8; font-size: 12px; }
+    a.topic_chip.topic_chip_top .chip_note { color: #d9372b; }          /* among the top authors of the topic (as in the Topics panel) */
+    html.phone .chip_long { display: none; }                            /* a phone line has room for the name and the number */
+    html.phone .pub_chips a.topic_chip { font-size: 14px; padding: 3px 11px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
 
     /* change log window */
     .changelog_modal { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 9000; background: rgba(0, 0, 0, 0.35); display: flex; align-items: center; justify-content: center; }
@@ -1988,7 +2117,7 @@
         document.documentElement.classList.toggle("start_page", on_start);
         // without the bar the start page begins under the header
         splash.style.top = on_start ? Math.round(document.getElementById("div_top").getBoundingClientRect().bottom) + "px" : "";
-        document.querySelector("#autoComplete").setAttribute("placeholder", on_start ? "Researcher name, ORCID iD or research topic..." : "Author name or topic...");
+        document.querySelector("#autoComplete").setAttribute("placeholder", on_start ? (document.documentElement.classList.contains("phone") ? "Researcher, ORCID or topic" : "Researcher name, ORCID iD or research topic...") : "Author name or topic...");
         if (isMobile()) {
             if (!on_start) phone_tops();        // the bar is back: network and lists begin under it
         } else if (on_start) {                  // (a phone would open its keyboard)
@@ -2210,12 +2339,20 @@ function swap_pub_mobile() {
     <div class="ab_hero_search">
         <div class="ab_hero_search_label"><span><i class="fas fa-user"></i>Find a researcher</span><span class="ab_or">or</span><span><i class="fas fa-tags"></i>collaborators by topic</span></div>
         <div id="hero_search_slot"></div>
-        <div class="ab_hero_search_hint">Type and pick a suggestion. Example topic:
+        <div class="ab_hero_search_hint"><span id="tb_hint_default">Type and pick a suggestion. Example topic:
             <a class="splash_topic" href="/topic/RNA_Research_and_Splicing" data-topic="RNA Research and Splicing"><i class="fas fa-tags"></i>RNA Research and Splicing</a>
-            <a class="ab_all_topics" href="/topics">all topics by field</a></div>
+            <a class="ab_all_topics tb_go" href="#topics">all topics by field</a></span><!-- while topics match the typed text: how many, and the way to their list further down
+            --><span id="tb_hint" class="hidden"></span></div>
     </div>
 </div>
 <div class="ab_main">
+<div class="ab_section" id="topics">
+    <h2>Browse research topics</h2>
+    <p class="ab_lead">Every topic opens the list of the authors who publish most on it. Pick a field, or type into the search box above: the matching topics and keywords are listed here. <span class="tb_count"><!-- ssr:topic_count --><!-- /ssr:topic_count --></span></p>
+    <!-- the topics of the picked field, or all topics matching the text of the search box, are listed here, above the fields -->
+    <div id="tb_results" class="hidden" aria-live="polite"></div>
+    <div id="tb_fields" class="tb_fields"><!-- ssr:topic_fields --><!-- /ssr:topic_fields --></div>
+</div>
 <div class="ab_section">
     <div class="ab_stats">
         <div class="ab_stat"><b>132 M</b><span>publications</span></div>
@@ -2249,7 +2386,7 @@ function swap_pub_mobile() {
     <div class="ab_cards ab_three">
         <div class="ab_card"><h3>See your own network</h3><p>Check who you have published with over the years, and share the picture with one link.</p></div>
         <div class="ab_card"><h3>Get to know a researcher</h3><p>Before a talk, a review or a job interview: see the collaborators and communities a scientist works in.</p></div>
-        <div class="ab_card"><h3>Find people in a field</h3><p>Search a research topic to get the authors publishing most on it, and <a href="/find-collaborators">discover possible collaborators</a>, or browse <a href="/topics">all topics by field</a>.</p></div>
+        <div class="ab_card"><h3>Find people in a field</h3><p>Search a research topic to get the authors publishing most on it, and <a href="/find-collaborators">discover possible collaborators</a>, or browse <a class="tb_go" href="#topics">all topics by field</a>.</p></div>
     </div>
 </div>
 <div class="ab_section">
@@ -2434,6 +2571,7 @@ function swap_pub_mobile() {
             if (!term) return;
             document.querySelector("#autoComplete").value = term.name;
             update_clear_button();
+            topic_from = "panel";
             show_topic_authors(term);
         }).catch(() => {});
     });
@@ -2511,7 +2649,8 @@ function swap_pub_mobile() {
             return;
         }
         topic_abort = new AbortController();
-        const url = "/gw/index.py?action=topic_authors&term=" + encodeURIComponent(term.term) + "&year_from=" + topic_year_from();
+        const url = "/gw/index.py?action=topic_authors&term=" + encodeURIComponent(term.term) + "&year_from=" + topic_year_from() + (topic_from ? "&from=" + topic_from : "");
+        topic_from = "";
         fetch(url, { signal: topic_abort.signal }).then(response => response.json()).then(data => {
             if (topic_current !== term) return;      // a newer selection replaced this one
             render_topic_authors(term, data);
@@ -2575,11 +2714,152 @@ function swap_pub_mobile() {
 
     // example topics on the start page: open the list in place (the link itself is the same address, for a new tab)
     document.getElementById("div_splash").addEventListener("click", function (e) {
-        const link = e.target.closest("a.splash_topic");
+        const link = e.target.closest("a.splash_topic, a.tb_topic");
         if (!link || e.metaKey || e.ctrlKey || e.shiftKey) return;
         e.preventDefault();
+        topic_from = link.classList.contains("tb_topic") ? "browse" : "";
+        const term = link.hasAttribute("data-i") && tb_found ? tb_found.terms[Number(link.getAttribute("data-i"))] : null;
+        if (term && term.name === link.getAttribute("data-topic")) {
+            document.querySelector("#autoComplete").value = term.name;
+            update_clear_button();
+            show_topic_authors(term);
+            return;
+        }
         open_topic_by_name(link.getAttribute("data-topic"), "");
     });
+
+    // ---- topic browser of the start page: all topics by field (action topic_index, fetched once). The fields are
+    // buttons; the topics of the picked field, or all topics matching the text of the search box, are listed above
+    // the fields, so what is found comes first. The list follows the search box while one types; the line under
+    // the box and a row of the suggestions say how many topics match and lead to the list. ----
+    var tb_index = null;        // answer of topic_index: {fields: [{name, n, subfields: [{name, page, topics}]}], ...}
+    var tb_loading = null;
+    var tb_field = "";          // the picked field ("" none)
+    var tb_text = "";           // the text of the search box whose matching topics are listed ("" none)
+    var tb_seen = "";           // the text of the search box when it was last looked at
+    var tb_found = null;        // {text, n, terms}: the answer of topic_search for the text
+
+    function tb_load() {
+        if (!tb_loading)
+            tb_loading = fetch("/gw/index.py?action=topic_index").then(r => r.json()).then(data => { tb_index = data && data.fields ? data : null; })
+                .catch(() => {}).then(() => { if (!tb_index) tb_loading = null; });
+        return tb_loading;
+    }
+
+    function tb_words(text) {
+        const words = String(text || "").toLowerCase().split(/\s+/).filter(Boolean);
+        return words.join("").length >= 2 ? words : [];
+    }
+
+    function tb_topic_link(name) {
+        return '<a class="tb_topic" href="' + esc(topic_url(name)) + '" data-topic="' + esc(name) + '">' + esc(name) + '</a>';
+    }
+
+    function tb_phrase(n) {          // "57 topics and keywords match", for the line under the search box and the head of the list
+        return "<b>" + n.toLocaleString("en-US") + "</b> " + (n === 1 ? "topic or keyword matches" : "topics and keywords match");
+    }
+
+    function tb_render() {
+        const box = document.getElementById("tb_results");
+        // the terms the server found for the text of the search box (as the suggestions match: topics, subfields and keywords)
+        const found = !tb_field && tb_found && tb_found.text === tb_text && tb_words(tb_text).length ? tb_found : null;
+        const n = found ? found.n : 0;
+        const hint = document.getElementById("tb_hint");
+        hint.classList.toggle("hidden", n === 0);
+        document.getElementById("tb_hint_default").classList.toggle("hidden", n > 0);
+        hint.innerHTML = n ? tb_phrase(n) + " “" + esc(tb_text) + "”"
+                             + '<a class="tb_go" href="#topics">show ' + (n === 1 ? "it" : "them") + ' <i class="fas fa-arrow-down" style="font-size: 11px;"></i></a>' : "";
+        for (const a of document.querySelectorAll("#tb_fields a.tb_field")) a.classList.toggle("active", a.getAttribute("data-field") === tb_field);
+        const close = '<a class="tb_close" href="#topics">close</a>';
+        if (!tb_field) {
+            if (!n) { box.classList.add("hidden"); box.innerHTML = ""; return; }     // nothing typed, a name, or the answer is on its way
+            const link = (term, i) => '<a class="tb_topic" href="' + esc(topic_url(term.name)) + '" data-i="' + i + '" data-topic="' + esc(term.name) + '" title="'
+                + esc(topic_kind_label(term) + ", " + format_count(term.n_pubs) + " publications") + '">' + esc(term.name) + '</a>';
+            const group = (title, kinds) => {
+                const links = found.terms.map((term, i) => kinds.indexOf(term.kind) >= 0 ? link(term, i) : "").filter(Boolean);
+                return links.length ? '<div class="tb_sub"><h3>' + title + '<span>' + links.length + '</span></h3><p class="tb_links">' + links.join("") + '</p></div>' : "";
+            };
+            box.classList.remove("hidden");
+            box.innerHTML = '<div class="tb_head"><span>' + tb_phrase(n) + " “" + esc(tb_text) + "”" + '</span>' + close + '</div>'
+                + group("Topics and subfields", ["topic", "subfield"]) + group("Keywords", ["keyword"])
+                + (n > found.terms.length ? '<div class="tb_more">Of the keywords, those with the most publications are listed: type another word into the search box to narrow the list.</div>' : '');
+            return;
+        }
+        box.classList.remove("hidden");
+        if (!tb_index) { box.innerHTML = '<div class="tb_head">' + (tb_loading ? "Loading the topics..." : "The topics are not available at the moment.") + '</div>'; return; }
+        const groups = [];
+        let count = 0;
+        for (const field of tb_index.fields) {
+            if (field.name !== tb_field) continue;
+            for (const sub of field.subfields) {
+                count += sub.topics.length;
+                groups.push('<div class="tb_sub"><h3>' + (sub.page ? tb_topic_link(sub.name) : esc(sub.name)) + '<span>' + sub.topics.length + '</span></h3>'
+                    + (sub.topics.length ? '<p class="tb_links">' + sub.topics.map(tb_topic_link).join("") + '</p>' : '') + '</div>');
+            }
+        }
+        box.innerHTML = '<div class="tb_head"><span><b>' + esc(tb_field) + "</b> " + count.toLocaleString("en-US") + ' topics</span>' + close + '</div>' + groups.join("");
+    }
+
+    // all terms matching the text of the search box, asked of the server a moment after the typing stops (action topic_search)
+    function tb_search(text) {
+        clearTimeout(tb_search.timer);
+        try { if (tb_search.abort) tb_search.abort.abort(); } catch (e) {}
+        if (!tb_words(text).length) { tb_found = null; return; }
+        if (tb_found && tb_found.text === text) return;
+        tb_search.timer = setTimeout(function () {
+            tb_search.abort = new AbortController();
+            fetch("/gw/index.py?action=topic_search&q=" + encodeURIComponent(text), { signal: tb_search.abort.signal }).then(r => r.json()).then(data => {
+                if (text !== tb_text || !data || !Array.isArray(data.terms)) return;
+                tb_found = { text: text, n: data.n, terms: data.terms };
+                tb_render();
+            }).catch(() => {});
+        }, 200);
+    }
+
+    function tb_update() {
+        if (!tb_index) tb_load().then(tb_render);
+        tb_render();
+    }
+
+    // the browser at the top of the visible part of the start page (the start page scrolls inside its own box)
+    function tb_show() {
+        const section = document.getElementById("topics");
+        if (section && section.getBoundingClientRect().height > 0) section.scrollIntoView({ block: "start" });
+    }
+
+    // the list follows the text of the search box while the start page is shown (a picked field stays until the text changes)
+    function tb_sync() {
+        const visible = !document.getElementById("div_splash").classList.contains("hidden");
+        const text = visible ? document.querySelector("#autoComplete").value.trim() : "";
+        if (text === tb_seen) return;
+        tb_seen = text;
+        tb_text = text;
+        if (tb_words(text).length) tb_field = "";
+        tb_search(text);
+        tb_update();
+    }
+    for (const event of ["input", "keyup", "change", "blur"])     // (Escape empties the field without an input event)
+        document.querySelector("#autoComplete").addEventListener(event, function () { setTimeout(tb_sync, 0); });
+    document.querySelector("#autoComplete").addEventListener("focus", function () { tb_load(); });
+    // the field is also filled and emptied by the page itself (a picked suggestion, the x, the way back to the start page)
+    for (const id of ["btn_clear", "btnm_clear"]) { const b = document.getElementById(id); if (b) b.addEventListener("click", function () { setTimeout(tb_sync, 0); }); }
+    new MutationObserver(tb_sync).observe(document.getElementById("div_splash"), { attributes: true, attributeFilter: ["class"] });
+    setTimeout(function () { if (!document.getElementById("div_splash").classList.contains("hidden")) tb_load().then(tb_sync); }, 600);
+    document.getElementById("div_splash").addEventListener("click", function (e) {
+        const field = e.target.closest("a.tb_field"), close = e.target.closest("a.tb_close"), go = e.target.closest("a.tb_go");
+        if (!field && !close && !go) return;
+        e.preventDefault();                                   // (no address change: the page reads addresses as authors and topics)
+        if (go) { tb_show(); return; }
+        if (close && !tb_field) tb_text = "";     // (the list of a text is closed; the text stays in the search box)
+        tb_field = field && field.getAttribute("data-field") !== tb_field ? field.getAttribute("data-field") : "";
+        tb_update();
+        if (field && tb_field) tb_show();
+    });
+    // the address /topics (the former page of all topics) leads here: /#topics
+    if (location.hash === "#topics") {
+        try { history.replaceState(history.state, "", location.pathname + location.search); } catch (e) {}
+        setTimeout(tb_show, 0);
+    }
 
     document.getElementById("topic_year_from").addEventListener("change", function () {
         if (topic_current) show_topic_authors(topic_current);
@@ -2624,6 +2904,8 @@ function swap_pub_mobile() {
                 <ul>
                     <li><b>Top authors of a topic</b> &mdash; the list of the authors publishing most on a topic no longer counts preprints, which can be posted in any number; journal articles, reviews, conference papers, books and the other publication types count as before. The Topics panel of an author still counts every publication.</li>
                     <li><b>Several topics while you type</b> &mdash; the search box suggests up to three matching topics and keywords (e.g. <i>RNA protein</i>: &ldquo;RNA and protein synthesis mechanisms&rdquo; and &ldquo;RNA-binding protein&rdquo;), each with its leading authors, instead of only the best match.</li>
+                    <li><b>Main topics of an author</b> &mdash; the publication list of an author starts with labels of their four main topics; a label shows the author&rsquo;s rank when they are among the top 100 authors of the topic, and opens the topic&rsquo;s author list.</li>
+                    <li><b>Browse topics on the start page</b> &mdash; the start page lists all topics by field, and while you type into the search box it lists every matching topic and keyword. The separate topics page is gone.</li>
                 </ul>
             </div>
 

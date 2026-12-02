@@ -61,23 +61,27 @@ class Topics:
     def suggest(self, text, limit=20, max_tokens=8):
         """Terms whose name contains every typed token as a word prefix, best first: exact names, then
         by number of publications (topics before keywords when equal)."""
+        return self.search(text, limit, max_tokens)[1]
+
+    def search(self, text, limit=20, max_tokens=8):
+        """(number of terms matching the text, the best limit of them): the terms of suggest(), with their number."""
         tokens = words(text)[:max_tokens]
         if not tokens:
-            return []
+            return 0, []
         hits = None
         for token in tokens:
             ids = self.terms_with_prefix(token)
             hits = ids if hits is None else np.intersect1d(hits, ids, assume_unique=True)
             if hits.shape[0] == 0:
-                return []
+                return 0, []
         typed = " ".join(tokens)
         exact = set(self.exact.get(typed, ()))
 
         def rank(t):
             rec = self.terms[t]
             return (0 if t in exact else 1, -rec["n_pubs"], KIND_RANK.get(rec["kind"], 9))
-        best = sorted(hits.tolist(), key=rank)[:limit]
-        return [dict(self.term_record(t), exact=t in exact) for t in best if self.terms[t]["n_authors"] > 0]
+        found = [t for t in hits.tolist() if self.terms[t]["n_authors"] > 0]
+        return len(found), [dict(self.term_record(t), exact=t in exact) for t in sorted(found, key=rank)[:limit]]
 
     def term_record(self, t):
         rec = self.terms[t]

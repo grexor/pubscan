@@ -161,6 +161,24 @@ def affiliation_html(affiliation):
             + (f" ({year})" if year else "") + '"><i class="fas fa-university"></i>' + esc(affiliation_text(affiliation)) + "</div>")
 
 
+TOPIC_CHIPS = 4       # main topics of an author shown as labels in the header of the publication list (the same number is in web/index.html)
+
+
+def topic_chips_html(topics):
+    """topic_chips_html() of the page: the main topics of an author as labels, each a link to the author list of the
+    topic, with the author's rank on it when among its top authors, else the number of the author's publications
+    on it. topics: records of the action author_topics."""
+    chips = [t for t in topics if t["kind"] == "topic"][:TOPIC_CHIPS]
+    out = []
+    for t in chips:
+        note = (f'#{t["rank"]}<span class="chip_long"> of {count(t["n_authors"])} authors</span>' if t.get("rank")
+                else f'{count(t["n"])}<span class="chip_long"> publication{"" if t["n"] == 1 else "s"}</span>')
+        title = (f'#{t["rank"]} of {count(t["n_authors"])} authors by publications on this topic' if t.get("rank") else f'{count(t["n"])} publications on this topic') + ": show its top authors"
+        out.append(f'<a href="{esc(topic_path(t["name"]))}" class="topic_chip{" topic_chip_top" if t.get("rank") else ""}" data-topic="{esc(t["name"])}" title="{esc(title)}">'
+                   f'<i class="fas fa-tags"></i>{esc(t["name"])}<span class="chip_note">{note}</span></a>')
+    return "".join(out)
+
+
 def publication_link(record):
     """publication_link() of the page: the title as a link to PubMed, else to the DOI, else to the OpenAlex page."""
     title = esc(record.get("title") or "(no title)")
@@ -237,7 +255,9 @@ def author_slots(author):
     who = f"<b>{esc(name)}</b> " + orcid_link(orcid)
 
     affiliation = affiliation_html(author["affiliation"])
-    publications = (f"Publications: {who} ({author['n_shown']})" + (affiliation + "<br>" if affiliation else "<br><br>")
+    chips = topic_chips_html(author["topics"])
+    chips = f'<div class="pub_chips" data-orcid="{esc(orcid)}">{chips}</div>' if chips else ""
+    publications = (f"Publications: {who} ({author['n_shown']})" + (affiliation + chips + "<br>" if affiliation or chips else "<br><br>")
                     + "<table border=10>"
                     + "".join(f"<tr><td>{esc(r.get('pub_year') or '')}&nbsp;&nbsp;</td><td>{publication_link(r)}</td></tr>" for r in author["publications"])
                     + "</table>")
@@ -288,13 +308,11 @@ def author_slots(author):
 COAUTHORS_HINT = ("The co-authors shown in the network: those with the strongest ties by co-authorship weight, where a shared publication with <i>n</i> authors counts 1/(<i>n</i>&minus;1). Click a column to sort by it, a name to open that author's network.")
 
 
-def anchor(text):
-    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
-
-
-def topic_index_slots(terms):
-    """The page /topics (web/topics.html): every topic and subfield of the topic table as a link to its page, by
-    field and subfield. terms: the records of the topic table (name, kind, field, subfield, n_authors)."""
+def topic_index(terms):
+    """All topics and subfields of the topic table by field and subfield, for the topic browser of the start page
+    (server action topic_index): {"fields": [{"name", "n", "subfields": [{"name", "page", "topics": [names]}]}],
+    "n_topics", "n_subfields"}. "page": the subfield has an author list of its own. terms: the records of the
+    topic table (name, kind, field, subfield, n_authors)."""
     fields = {}
     for term in terms:
         if term["n_authors"] <= 0:
@@ -303,18 +321,15 @@ def topic_index_slots(terms):
             fields.setdefault(term["field"] or "Other", {}).setdefault(term["name"], [True, []])[0] = True
         elif term["kind"] == "topic":
             fields.setdefault(term["field"] or "Other", {}).setdefault(term["subfield"] or "Other", [False, []])[1].append(term["name"])
-    n_topics = sum(len(topics) for subfields in fields.values() for _, topics in subfields.values())
-    n_subfields = sum(len(subfields) for subfields in fields.values())
-    out, index = [], []
+    out = []
     for field in sorted(fields):
-        subfields = fields[field]
-        index.append(f'<a href="#{anchor(field)}">{esc(field)}</a>')
-        out.append(f'<section class="tix_field" id="{anchor(field)}"><h2>{esc(field)}<span>{sum(len(t) for _, t in subfields.values()):,} topics</span></h2>')
-        for subfield in sorted(subfields):
-            has_page, topics = subfields[subfield]
-            title = f'<a href="{esc(topic_path(subfield))}">{esc(subfield)}</a>' if has_page else esc(subfield)
-            out.append(f'<div class="tix_sub"><h3>{title}<span>{len(topics)}</span></h3><p class="tix_links">'
-                       + "".join(f'<a href="{esc(topic_path(name))}">{esc(name)}</a>' for name in sorted(topics, key=str.lower)) + "</p></div>")
-        out.append("</section>")
-    return {"topic_index": "\n".join(out), "topic_fields": "".join(index),
-            "topic_count": f"{n_topics:,} topics in {n_subfields:,} subfields and {len(fields)} fields"}
+        subfields = [{"name": name, "page": fields[field][name][0], "topics": sorted(fields[field][name][1], key=str.lower)} for name in sorted(fields[field])]
+        out.append({"name": field, "n": sum(len(s["topics"]) for s in subfields), "subfields": subfields})
+    return {"fields": out, "n_topics": sum(f["n"] for f in out), "n_subfields": sum(len(f["subfields"]) for f in out)}
+
+
+def topic_browser_slots(index):
+    """The topic browser of the start page as the server sends it: the fields as buttons and the number of topics.
+    index: the answer of topic_index()."""
+    return {"topic_fields": "".join(f'<a href="#topics" class="tb_field" data-field="{esc(f["name"])}">{esc(f["name"])}</a>' for f in index["fields"]),
+            "topic_count": f'{index["n_topics"]:,} topics in {index["n_subfields"]:,} subfields and {len(index["fields"])} fields'}

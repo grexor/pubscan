@@ -60,6 +60,9 @@ MAX_SUGGEST_LENGTH = 100         # "author_name" parameter
 MAX_SUGGEST_TOKENS = 8           # name/ORCID tokens used in the FTS prefix query
 MAX_TOPIC_AUTHORS = 100          # authors returned for one topic (topic_authors)
 MAX_AUTHOR_TOPICS = 100          # terms returned for one author (author_topics)
+MAX_TOPIC_SEARCH = 300           # topics and subfields returned for a text (topic_search: the list of all matching terms of the start page) ...
+MAX_KEYWORD_SEARCH = 200         # ... and keywords, those with the most publications
+TOPIC_SOURCES = ("chip", "panel", "browse", "search")   # where on the page a topic list was opened from (topic_authors, from=; for the search log)
 MAX_PAGE_COAUTHORS = max_nodes - 1   # co-authors listed in the page of an author as the server sends it: as many as the network shows
 SUGGEST_NAMES = 6                # name matches in the search box suggestions (none when a topic matches)
 SUGGEST_TOPICS = 3               # matching topics / keywords in the search box suggestions
@@ -293,6 +296,8 @@ class TableClass():
         "suggest": ("suggest", True),
         "topic_suggest": ("topic_suggest", True),
         "topic_authors": ("topic_authors", True),
+        "topic_index": ("topic_index", True),
+        "topic_search": ("topic_search", True),
         "author_topics": ("author_topics", True),
         "get_likes": ("get_likes", True),
         "like": ("like", True),
@@ -656,8 +661,6 @@ class TableClass():
         empty page under millions of addresses; in a browser the scripts of the page take over as before. An
         address that names nobody is answered with the plain page, marked noindex."""
         path = urllib.parse.unquote(self.pars.get("path", ""))[:MAX_AUTHOR_LENGTH + 40].strip("/")
-        if path == "topics":   # the index of all topics: a page of its own (web/topics.html)
-            return [self.return_string(topics_page())]
         template = page_template()
         head, slots = None, None
         if path == "":   # the start page
@@ -695,6 +698,8 @@ class TableClass():
                         "orcid": GRAPH.orcid(aid), "name": name, "affiliation": affiliation, "n_shown": len(shown), "publications": GRAPH.records(shown),
                         "coauthors": [{"orcid": GRAPH.orcid(c), "name": GRAPH.name(c), "n": shared, "weight": weight, "affiliation": GRAPH.affiliation(c)} for c, shared, weight in coauthors],
                         "n_coauthors": n_coauthors, "topics": topics, "n_topics": n_topics})
+        if TOPICS is not None:   # the topic browser of the start page (it is part of every page: the start page is shown when the search field is emptied)
+            slots = dict(slots or {}, **pages_module.topic_browser_slots(topic_index()[0]))
         text = pages_module.with_head(template.render(slots), head, index=head is not None)
         return [self.return_string(text)]
 
@@ -774,9 +779,9 @@ class TableClass():
             GRAPH.refresh_exclusions()
         query, tokens = build_match_query(text)
         authors = self.author_suggestions(query, " ".join(tokens))[:SUGGEST_NAMES]
-        topics = []
+        topics, n_terms = [], 0
         if TOPICS is not None:
-            terms = TOPICS.suggest(text, limit=SUGGEST_TOPICS, max_tokens=MAX_SUGGEST_TOKENS)
+            n_terms, terms = TOPICS.search(text, limit=SUGGEST_TOPICS, max_tokens=MAX_SUGGEST_TOKENS)
             if terms:
                 authors = []          # topics found: the list shows them and their top authors, no name matches
             n = SUGGEST_TOPIC_AUTHORS if len(terms) == 1 else SUGGEST_TOPIC_AUTHORS_EACH
@@ -785,7 +790,8 @@ class TableClass():
                 topics.append(dict(term, authors=[{"orcid": GRAPH.orcid(a), "name": GRAPH.name(a), "n": int(c), "year": int(y) if y > 0 else None}
                                                   for a, c, y in zip(ids[:n].tolist(), counts[:n].tolist(), years[:n].tolist())]))
         first = {k: v for k, v in topics[0].items() if k != "authors"} if topics else None   # "topic", "topic_authors": the answer as it was with one topic
-        return [self.return_string(json.dumps({"authors": authors, "topics": topics, "topic": first, "topic_authors": topics[0]["authors"] if topics else []}))]
+        return [self.return_string(json.dumps({"authors": authors, "topics": topics, "topic": first, "topic_authors": topics[0]["authors"] if topics else [],
+                                               "n_terms": n_terms}))]     # all terms matching the text (the list shows the first of them)
 
     # ---- topic search: OpenAlex topics / subfields / keywords -> authors (openalex/db_topics.py)
 
@@ -808,6 +814,23 @@ class TableClass():
         text = self.pars.get("topic", "")[:MAX_SUGGEST_LENGTH]
         return [self.return_string(json.dumps(TOPICS.suggest(text, limit=20, max_tokens=MAX_SUGGEST_TOKENS)))]
 
+    def topic_search(self):
+        """All terms (topics, subfields, keywords) matching a text as the suggestions match it, best first:
+        {"q", "n": their number, "terms": the first MAX_TOPIC_SEARCH topics and subfields and the first
+        MAX_KEYWORD_SEARCH keywords of them}. For the list of the start page."""
+        if TOPICS is None:
+            raise BadRequest("topic search is not available on this server")
+        text = self.pars.get("q", "")[:MAX_SUGGEST_LENGTH]
+        n, terms = TOPICS.search(text, limit=None, max_tokens=MAX_SUGGEST_TOKENS)
+        terms = [t for t in terms if t["kind"] != "keyword"][:MAX_TOPIC_SEARCH] + [t for t in terms if t["kind"] == "keyword"][:MAX_KEYWORD_SEARCH]
+        return [self.return_string(json.dumps({"q": text, "n": n, "terms": terms}, separators=(",", ":")))]
+
+    def topic_index(self):
+        """All topics and subfields by field, for the topic browser of the start page (pages.topic_index())."""
+        if TOPICS is None:
+            raise BadRequest("topic search is not available on this server")
+        return [topic_index()[1]]
+
     def topic_authors(self):
         """Authors publishing on one term (term=<id> from topic_suggest), most publications first:
         {"term": {...}, "authors": [{"orcid", "name", "n", "year"}, ...]}. year_from keeps only authors
@@ -819,7 +842,8 @@ class TableClass():
             raise BadRequest("term must be a term id from topic_suggest")
         term = int(value)
         year_from = self.parse_year("year_from")
-        self.logme(f"pubscan topic: {TOPICS.terms[term]['name']} ({term}) year_from={year_from}")
+        source = self.pars.get("from", "")
+        self.logme(f"pubscan topic: {TOPICS.terms[term]['name']} ({term}) year_from={year_from}" + (f" from={source}" if source in TOPIC_SOURCES else ""))
         return [self.return_string(json.dumps(self.topic_authors_data(term, year_from)) + "\n")]
 
     def topic_authors_data(self, term, year_from=None):
@@ -837,9 +861,10 @@ class TableClass():
 
     def author_topics(self):
         """The terms (topics, subfields, keywords) an author publishes on, most publications first:
-        {"author": {"orcid", "name"}, "n_total", "topics": [{"term", "name", "kind", "subfield", "n", "year", "rank"}, ...]}.
-        rank is the author's position among the authors of the term when within the first MAX_TOPIC_AUTHORS, else null.
-        kind=topic|subfield|keyword restricts the kind; year_from keeps terms with a publication from that year on."""
+        {"author": {"orcid", "name"}, "n_total", "topics": [{"term", "name", "kind", "subfield", "n", "year", "rank", "n_authors"}, ...]}.
+        rank is the author's position among the authors of the term when within the first MAX_TOPIC_AUTHORS, else null;
+        n_authors the number of authors of the term. kind=topic|subfield|keyword restricts the kind; year_from keeps
+        terms with a publication from that year on; limit=<n> returns the first n terms only (the topic labels of the page)."""
         if TOPICS is None or not TOPICS.has_author_layout:
             raise BadRequest("topics per author are not available on this server")
         orcid = self.parse_orcid("author")
@@ -850,11 +875,13 @@ class TableClass():
         aid = GRAPH.lookup(orcid)
         if aid is None or aid in GRAPH.hidden:
             return [self.return_string(json.dumps({"author": {"orcid": orcid, "name": ""}, "n_total": 0, "topics": []}) + "\n")]
-        n_total, result = self.author_topic_list(aid, kind, year_from)
+        limit = self.pars.get("limit", "")
+        limit = min(max(int(limit), 1), MAX_AUTHOR_TOPICS) if limit.isdigit() else MAX_AUTHOR_TOPICS
+        n_total, result = self.author_topic_list(aid, kind, year_from, limit)
         return [self.return_string(json.dumps({"author": {"orcid": GRAPH.orcid(aid), "name": GRAPH.name(aid)}, "n_total": n_total, "topics": result}) + "\n")]
 
-    def author_topic_list(self, aid, kind="", year_from=None):
-        """(number of terms, the first MAX_AUTHOR_TOPICS of them as the records of author_topics) for an author id."""
+    def author_topic_list(self, aid, kind="", year_from=None, limit=MAX_AUTHOR_TOPICS):
+        """(number of terms, the first limit of them as the records of author_topics) for an author id."""
         ids, counts, years = TOPICS.author_terms_of(aid)
         if year_from is not None:
             keep = years >= year_from
@@ -864,10 +891,11 @@ class TableClass():
             rec = TOPICS.terms[t]
             if kind and rec["kind"] != kind:
                 continue
-            result.append({"term": t, "name": rec["name"], "kind": rec["kind"], "subfield": rec["subfield"], "n": int(c), "year": int(y) if y > 0 else None})
+            result.append({"term": t, "name": rec["name"], "kind": rec["kind"], "subfield": rec["subfield"], "n": int(c), "year": int(y) if y > 0 else None,
+                           "n_authors": int(rec["n_authors"])})
         result.sort(key=lambda r: (-r["n"], -(r["year"] or 0)))   # most publications first, newest first among equals
         n_total = len(result)
-        result = result[:MAX_AUTHOR_TOPICS]
+        result = result[:limit]
         for rec in result:   # is the author among the top authors of the term (the list topic_authors shows)?
             lo = int(TOPICS.term_off[rec["term"]]); hi = min(lo + MAX_TOPIC_AUTHORS, int(TOPICS.term_off[rec["term"] + 1]))
             hit = np.flatnonzero(TOPICS.term_authors[lo:hi] == aid)
@@ -892,21 +920,15 @@ def page_template():
     return _page_cache[1]
 
 
-TOPICS_FILE = os.path.join(os.path.dirname(pubscan_folder), "web", "topics.html")
-_topics_page = (None, "")      # (modification time and size of the file, the finished page)
+_topic_index = None       # (the topics by field, the same as JSON): put together once, the topic table changes only with a restart
 
 
-def topics_page():
-    """The page /topics: web/topics.html with the list of all topics of the topic table (pages.topic_index_slots).
-    Put together once and again when the file has changed; the topic table changes only with a restart."""
-    global _topics_page
-    st = os.stat(TOPICS_FILE)
-    seen = (st.st_mtime_ns, st.st_size)
-    if _topics_page[0] != seen:
-        with open(TOPICS_FILE, encoding="utf-8") as f:
-            template = pages_module.Template(f.read())
-        _topics_page = (seen, template.render(pages_module.topic_index_slots(TOPICS.terms) if TOPICS is not None else None))
-    return _topics_page[1]
+def topic_index():
+    global _topic_index
+    if _topic_index is None:
+        data = pages_module.topic_index(TOPICS.terms)
+        _topic_index = (data, json.dumps(data, separators=(",", ":")).encode("utf-8"))
+    return _topic_index
 
 
 def application(environ, start_response):

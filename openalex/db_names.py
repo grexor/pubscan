@@ -8,7 +8,8 @@ One row per author of the graph, in an SQLite FTS5 table with two columns:
          ASCII); this is what the search box shows
   alt    words of the other spellings of the author that the name itself lacks: the names of the ORCID record
          (given and family name, credit name, other names) and the name and name alternatives of OpenAlex ("a"
-         for Andrej Seljak, whom OpenAlex calls "A. Seljak"). Searched, never shown.
+         for Andrej Seljak, whom OpenAlex calls "A. Seljak"). Searched, never shown. The spellings of a record
+         listed in reassignments.tab go to the ORCID iD named there.
 
 The table has prefix indexes for 2 to 6 characters, which is what the autocomplete of the search box queries.
 A query returns its first 50 matches in the order of insertion, so the authors go in with the most publications
@@ -24,6 +25,8 @@ import time
 
 import numpy as np
 from unidecode import unidecode
+
+import reassign
 
 graph_dir = sys.argv[1] if len(sys.argv) > 1 else "graph"
 db_file = sys.argv[2] if len(sys.argv) > 2 else "names.db"
@@ -72,13 +75,14 @@ else:
     print(f"  {orcid_path} not found: no credit names and other names of ORCID records", flush=True)
 if os.path.exists(authors_path):                      # name and name alternatives of OpenAlex
     csv.field_size_limit(1 << 30)
+    reassigned_records = reassign.load()[0]           # reassignments.tab: author records that carry the ORCID iD of another person
     with gzip.open(authors_path, "rt", encoding="utf-8", newline="") as f:
         reader = csv.reader(f, delimiter="\t")
         next(reader)                                  # header: openalex_id, name, orcid, alternatives, works_count
         for row in reader:
             if len(row) < 3:
                 continue
-            orcid = row[2].replace("https://orcid.org/", "").strip().upper().encode("utf-8")[:19]
+            orcid = (reassigned_records.get(row[0].rsplit("/", 1)[-1]) or row[2].replace("https://orcid.org/", "").strip().upper()).encode("utf-8")[:19]
             if orcid in in_graph:
                 add_words(orcid, row[1] + " " + (row[3] if len(row) > 3 else ""))
     print(f"  with the spellings of OpenAlex: {len(other_words):,} authors ({time.time() - t0:.0f}s)", flush=True)

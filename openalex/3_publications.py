@@ -31,6 +31,9 @@ snapshot file into parts_works/; the parts are concatenated at the end (a gzip f
 members). A run that was interrupted continues with the files that are not done yet; delete parts_works/ to
 start from scratch. Lines are only JSON-parsed when they contain an ORCID. The snapshot is read with direct
 I/O (dd), so that hours of reading do not push the data of a running server out of the page cache.
+
+An author record listed in reassignments.tab carries the ORCID iD of another person in OpenAlex: its works are
+written with the ORCID iD named there.
 """
 import glob
 import gzip
@@ -42,6 +45,8 @@ import sys
 import time
 import multiprocessing as mp
 
+import reassign
+
 input_files = sorted(glob.glob('openalex-snapshot/data/works/updated_date=*/*.gz'))  # only part files; works/ also holds deleted_ids.csv.gz
 WORKS = 'works.tab.gz'
 TOPICS = 'works_topics.tab.gz'
@@ -51,6 +56,7 @@ WORKERS = int(os.environ.get('WORKERS', '6'))
 ORCID_MARK = b'https://orcid.org/'
 WORKS_HEADER = ['work_id', 'pmid', 'doi', 'type', 'flags', 'year', 'date', 'n_authors', 'title', 'source', 'orcids']
 TOPICS_HEADER = ['work_id', 'year', 'orcids', 'topics', 'keywords']
+REASSIGNED = reassign.load()[0]       # reassignments.tab: OpenAlex author id -> the ORCID iD the record belongs to
 BLANKS = str.maketrans({'\t': ' ', '\n': ' ', '\r': ' '})
 
 
@@ -83,7 +89,10 @@ def work_rows(work):
     """(works row, topics row, topics seen) of one work, or None when the work is not kept."""
     orcids = []
     for authorship in work.get('authorships') or []:
-        orcid = (authorship.get('author') or {}).get('orcid')
+        author = authorship.get('author') or {}
+        orcid = author.get('orcid')
+        if REASSIGNED and author.get('id'):                   # a record that carries the ORCID iD of another person
+            orcid = REASSIGNED.get(author['id'].rsplit('/', 1)[-1], orcid)
         if orcid:
             orcids.append(orcid.replace('https://orcid.org/', '').strip())
     if not orcids:

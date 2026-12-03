@@ -5,7 +5,8 @@ usage: python db_affiliations.py [graph folder [authors.tab.gz]]      (defaults:
 2_authors.py extracts one affiliation per OpenAlex author record: of the institutions OpenAlex has seen on the
 author's works, the one of the newest year (among several of that year the one with the most years). Several
 records can carry one ORCID iD; the affiliation of the record with the most works counts (the later one of
-equals), among the records that have one. The page shows it with the publications of an author.
+equals), among the records that have one. The page shows it with the publications of an author. A record listed
+in reassignments.tab counts for the ORCID iD named there.
 
 An affiliation is what the works say, not what the person states: it can be out of date (the year tells), and
 where OpenAlex has attached the works of a namesake it can be the namesake's.
@@ -26,6 +27,8 @@ import time
 
 import numpy as np
 
+import reassign
+
 graph_dir = sys.argv[1] if len(sys.argv) > 1 else "graph"
 authors_path = sys.argv[2] if len(sys.argv) > 2 else "authors.tab.gz"
 MAX_YEAR = time.localtime().tm_year + 1
@@ -41,6 +44,7 @@ author_institution = np.full(N, -1, dtype=np.int32)
 author_year = np.zeros(N, dtype=np.int16)
 works_of = np.full(N, -1, dtype=np.int64)             # works of the record whose affiliation is in place
 n_rows = n_with = 0
+reassigned_records = reassign.load()[0]      # reassignments.tab: author records that carry the ORCID iD of another person
 csv.field_size_limit(1 << 30)
 with gzip.open(authors_path, "rt", encoding="utf-8", newline="") as f:
     reader = csv.reader(f, delimiter="\t")
@@ -56,7 +60,8 @@ with gzip.open(authors_path, "rt", encoding="utf-8", newline="") as f:
         if len(row) <= c_year or not row[c_name]:
             continue
         n_with += 1
-        i = author_of.get(row[c_orcid].replace("https://orcid.org/", "").strip().upper().encode("utf-8")[:19])
+        orcid = reassigned_records.get(row[0].rsplit("/", 1)[-1]) or row[c_orcid].replace("https://orcid.org/", "").strip().upper()
+        i = author_of.get(orcid.encode("utf-8")[:19])
         if i is None:
             continue
         works = int(row[c_works]) if row[c_works].isdigit() else 0

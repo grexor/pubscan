@@ -88,6 +88,7 @@
         .graph_title { flex-grow: 1; min-width: 0; margin: 0; padding: 2px 20px 0 20px; text-align: center; font-size: 13px; line-height: 20px; font-weight: normal; color: #d6e4fb;
             white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .header_tagline { text-align: left; padding: 2px; flex-shrink: 0; min-width: 0; }
+        #div_top:has(.graph_title:not(:empty)) .header_tagline { flex-shrink: 100; }    /* with a page title in the header, the tagline gives way first */
         #toptop_right_menu { margin-left: auto; }     /* at the right edge, also when nothing between it and the tagline grows */
         /* right side of the header: star button, Feedback, Share Network at equal distances */
         .header_actions { display: flex; align-items: center; justify-content: flex-end; gap: 22px; height: 28px; box-sizing: border-box; padding-left: 3px;
@@ -117,6 +118,9 @@
         @media (max-width: 1365px) { #mene_right_2 .menu_label { display: none; } #mene_right_2 .links2 { padding-left: 2px; padding-right: 2px; } }
         /* phones: the tagline gives way, and makes room for the name of the author or the topic when there is one */
         html.phone .header_tagline { flex-shrink: 1; }
+        .tagline_short, html.phone .tagline_long { display: none; }       /* phones: a shorter tagline that fits beside the logo */
+        html.phone .tagline_short { display: block; font-size: 12px; line-height: 14px; }      /* two small lines */
+        @media (max-width: 350px) { html.phone .tagline_short { display: none; } }             /* no room beside the logo: nothing instead of a cut text */
         html.phone .graph_title { display: block; text-align: left; padding: 0 8px 0 6px; font-size: 14.5px; line-height: 1.2; color: aliceblue; }
         html.phone .graph_title b, html.phone .graph_title .gt_what { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         html.phone .graph_title .gt_what { font-size: 11.5px; color: #d6e4fb; }
@@ -144,7 +148,7 @@
             
             <div class="header_tagline">
                 <div style="color: aliceblue; font-size: 15px; padding-left: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                    Explore co-authorships <div style="display:inline" id="div_update"></div>
+                    <span class="tagline_long">Explore co-authorship networks and research topics</span><span class="tagline_short">Co-authorship networks<br>and research topics</span>
                 </div>
             </div>
             
@@ -249,6 +253,8 @@
             </div>
             <div class="bottom_disclaimer">
                 Data from <a href="https://openalex.org" target=_new>OpenAlex</a>, shown as it is: no guarantee of accuracy, completeness or timeliness, and no liability for errors or for outcomes of its use.
+                <!-- date of the OpenAlex data, in small print -->
+                <div id="div_update" style="font-size: 10px; line-height: 12px; color: #bbbbbb;"></div>
             </div>
         </div>
     </div>
@@ -357,7 +363,7 @@
         // topics, in the header of the publication list. A label shows
         // the author's rank on the topic when among its top authors (the hook to look), else the number of the
         // author's publications on it. Fetched once per author (action author_topics, kind=topic). ----
-        const TOPIC_CHIPS = 4;                 // (the same number is in pubscan/pages.py)
+        const TOPIC_CHIPS = 3;                 // (the same number is in pubscan/pages.py)
         const topic_chips_cache = {};          // ORCID iD -> the labels as HTML ("" none), or a pending request
         var topic_from = "";                   // where the next topic list is opened from (for the search log of the server)
 
@@ -470,7 +476,7 @@
                 // a topic list is shown: the panel waits until the list is left; a click on its button leaves the
                 // list now, when there is a network to go back to
                 panel_before_topics = button_id;
-                if (panel_button_clicked && globalThis.my_network) hide_topics();
+                if (panel_button_clicked && globalThis.my_network) leave_topics();
                 return;
             }
             for (const other in SIDE_PANELS) {          // the panel that is open closes
@@ -1114,7 +1120,7 @@
                             try {
                                 console.log(part);
                                 const update_str = part;
-                                document.getElementById("div_update").innerHTML = "(<a href='https://openalex.org/' target=_new>OpenAlex</a> sync: " + esc(update_str) + ")";
+                                document.getElementById("div_update").textContent = "OpenAlex sync: " + update_str;
                             } catch (error) {
                                 console.error("Error getting update date:", error);
                             }
@@ -1747,6 +1753,11 @@
 
 
     .pub_loading { color: #aaaaaa; padding: 4px 0 8px 0; }
+    /* the publication list of the publications pane: a little smaller than the header above it (phones keep the larger print) */
+    html:not(.phone) #div_pub table[border="10"] td { font-size: 13px; }
+    /* the same step smaller in the tables of the Topics and Co-authors panels and in the Log panel */
+    html:not(.phone) #div_author_topics td, html:not(.phone) #div_coauthors td { font-size: 13px; }
+    html:not(.phone) #div_log { font-size: 13px; line-height: 19px; }
 
     /* "Edge labels" checkbox in the menu: looks like the menu links next to it, dark while switched on */
     .edge_labels_toggle { cursor: pointer; user-select: none; }
@@ -1847,7 +1858,7 @@
        shown on a desktop (place_search_box()), so it keeps its suggestions and everything else */
     #div_splash .ab_about .ab_hero_search { max-width: 680px; margin: 0 auto; padding: 0 20px 40px 20px; }
     #div_splash .ab_about .ab_hero_search_hint { font-size: 14px; color: #9a9a9a; padding: 10px 0 0 22px; }
-    #div_splash .ab_about .ab_hero_search_hint a.splash_topic { margin-left: 4px; color: #2f6096; }
+    #div_splash .ab_about .ab_hero_search_hint a.splash_topic { margin: 3px 0 3px 4px; color: #2f6096; }
     #div_splash .ab_about .ab_hero_search_hint a.ab_all_topics { margin-left: 10px; }
     /* topic browser: the fields; the topics found (of a field, or for the text of the search box) are listed above them */
     #div_splash .ab_about .tb_count { font-size: 14px; color: #9a9a9a; margin-left: 4px; white-space: nowrap; }
@@ -2022,31 +2033,32 @@
         background-color: #fafafa; overflow-y: auto;
         font-family: 'Source Sans Pro', sans-serif; color: #666666; font-size: 14px;
     }
-    .topics_inner { max-width: 900px; width: 92%; margin: 0 auto; padding: 14px 0 30px 0; }
-    .topics_head { font-size: 18px; color: #a63f3b; display: flex; align-items: baseline; }
+    .topics_inner { max-width: 820px; width: 92%; margin: 0 auto; padding: 12px 0 30px 0; }
+    .topics_head { font-size: 17px; color: #a63f3b; display: flex; align-items: baseline; }
     .topics_head .topics_close { margin-left: auto; color: #aaaaaa; cursor: pointer; font-size: 15px; text-decoration: none; }
     .topics_head .topics_close:hover { color: #525252; }
     .topics_kind { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 8px; background: #eef3f8; color: #4d7aa8; margin-left: 8px; vertical-align: middle; }
-    .topics_sub { padding: 6px 0 10px 0; color: #888888; font-size: 13px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; }
+    .topics_sub { padding: 4px 0 8px 0; color: #888888; font-size: 12.5px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; }
     .topics_since { white-space: nowrap; }
     .topics_since input { width: 52px; height: 22px; font-size: 13px; padding: 0 6px; border: 1px solid #cccccc; border-radius: 6px; color: #555555; background: #ffffff; }
     .topics_view table { border-collapse: separate; border-spacing: 0; width: 100%; background: #ffffff; border: 1px solid #e6e9ee; border-radius: 10px; box-shadow: 0 1px 4px rgba(40, 60, 90, 0.06); overflow: hidden; }
-    .topics_view th { text-align: left; font-weight: 600; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: #8a94a3; background: #f6f8fb; padding: 9px 14px; border-bottom: 1px solid #e6e9ee; white-space: nowrap; }
+    .topics_view th { text-align: left; font-weight: 600; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: #8a94a3; background: #f6f8fb; padding: 6px 12px; border-bottom: 1px solid #e6e9ee; white-space: nowrap; }
     .topics_view th.num { text-align: right; }
-    .topics_view td { padding: 7px 14px; border-bottom: 1px solid #f0f2f5; vertical-align: middle; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .topics_view td { padding: 3px 12px; font-size: 13px; line-height: 19px; border-bottom: 1px solid #f3f5f8; vertical-align: middle; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .topics_view tr:last-child td { border-bottom: none; }
     .topics_view tr.topics_row { cursor: pointer; }
-    .topics_view tr.topics_row:hover td { background: #f4f8ff; }
+    .topics_view tr.topics_row:nth-child(odd) td { background: #fbfcfe; }     /* every second row a shade darker: easier to follow across the columns */
+    .topics_view tr.topics_row:hover td { background: #eef5ff; }
     .topics_view td.num { text-align: right; color: #666666; }
-    .topics_view td.topics_rank { width: 34px; text-align: right; color: #b0b7c2; font-size: 13px; padding-right: 4px; }
+    .topics_view td.topics_rank { width: 34px; text-align: right; color: #b0b7c2; font-size: 12px; padding-right: 4px; }
     .topics_view a { color: #2f6fd0; text-decoration: none; }
     .topics_view a:hover { color: #0041a8; }
-    .topics_view a.topics_author { font-size: 15px; }
+    .topics_view a.topics_author { font-size: 13.5px; }
     .topics_view tr.topics_row:hover a.topics_author { color: #0041a8; }
-    .topics_view td.topics_orcid a { color: #a3abb7; font-size: 12px; }
+    .topics_view td.topics_orcid a { color: #a3abb7; font-size: 11.5px; }
     .topics_view td.topics_orcid a:hover { color: #7fa900; }
-    .topics_view td.topics_pubs { width: 230px; }
-    .topics_bar { display: inline-block; vertical-align: middle; width: 150px; height: 6px; border-radius: 3px; background: #eef1f5; margin-right: 10px; overflow: hidden; }
+    .topics_view td.topics_pubs { width: 200px; }
+    .topics_bar { display: inline-block; vertical-align: middle; width: 120px; height: 5px; border-radius: 3px; background: #eef1f5; margin-right: 10px; overflow: hidden; }
     .topics_bar > span { display: block; height: 100%; border-radius: 3px; background: #6f9be8; }
     .topics_n { display: inline-block; min-width: 40px; text-align: right; color: #444444; font-weight: 600; vertical-align: middle; }
     .topics_view td.topics_year { width: 60px; }
@@ -2061,6 +2073,11 @@
     body.mobile .topics_view th { letter-spacing: 0; font-size: 10px; }
     body.mobile .topics_view td.topics_rank { width: 22px; padding-left: 6px; }
     body.mobile .topics_view td.topics_year { width: auto; }
+    /* phones keep the larger print and the taller rows: they are tapped with a finger */
+    html.phone .topics_view td { padding-top: 7px; padding-bottom: 7px; font-size: 14px; line-height: normal; }
+    html.phone .topics_view a.topics_author { font-size: 15px; }
+    html.phone .topics_head { font-size: 18px; }
+    html.phone .topics_sub { font-size: 13px; }
 </style>
 
 <script>
@@ -2263,6 +2280,8 @@ function swap_pub_mobile() {
         return;
     if (mobile_view=="network")
     {
+        // a topic list lies over the network: the publications belong to the network, so the list is left first
+        if (globalThis.my_network && !document.getElementById("div_topics").classList.contains("hidden")) leave_topics();
         div_pub_text = document.getElementById("div_bottom_mobile_label").innerHTML;
         document.getElementById("div_bottom_mobile_label").innerHTML = "Back to network";
         $("#mynetwork").hide();
@@ -2303,7 +2322,7 @@ function swap_pub_mobile() {
 <!-- ssr:topics_open --><div id="div_topics" class="topics_view hidden"><!-- /ssr:topics_open -->
     <div class="topics_inner">
         <div class="topics_head"><span id="topics_title"><!-- ssr:topics_title --><!-- /ssr:topics_title --></span>
-            <a class="topics_close" href="javascript:hide_topics();back_to_start_if_empty();" title="Close"><i class="fas fa-times"></i></a>
+            <a class="topics_close" href="javascript:leave_topics();back_to_start_if_empty();" title="Close"><i class="fas fa-times"></i></a>
         </div>
         <div class="topics_sub"><span id="topics_summary"><!-- ssr:topics_summary --><!-- /ssr:topics_summary --></span>
             <span class="topics_since" title="Only authors whose newest publication on the topic is from this year or later">active since
@@ -2339,9 +2358,9 @@ function swap_pub_mobile() {
     <div class="ab_hero_search">
         <div class="ab_hero_search_label"><span><i class="fas fa-user"></i>Find a researcher</span><span class="ab_or">or</span><span><i class="fas fa-tags"></i>collaborators by topic</span></div>
         <div id="hero_search_slot"></div>
-        <div class="ab_hero_search_hint"><span id="tb_hint_default">Type and pick a suggestion. Example topic:
+        <div class="ab_hero_search_hint"><span id="tb_hint_default">Type and pick a suggestion. Example topics:
             <a class="splash_topic" href="/topic/RNA_Research_and_Splicing" data-topic="RNA Research and Splicing"><i class="fas fa-tags"></i>RNA Research and Splicing</a>
-            <a class="ab_all_topics tb_go" href="#topics">all topics by field</a></span><!-- while topics match the typed text: how many, and the way to their list further down
+            <a class="splash_topic" href="/topic/Astronomy" data-topic="Astronomy"><i class="fas fa-tags"></i>Astronomy</a></span><!-- while topics match the typed text: how many, and the way to their list further down
             --><span id="tb_hint" class="hidden"></span></div>
     </div>
 </div>
@@ -2591,6 +2610,28 @@ function swap_pub_mobile() {
         update_network_controls(); // the network below the list, if there is one, is on screen again
     }
 
+    // A topic list opened over a network takes the header title, the page head and the address. What the network
+    // had is kept here (remember_network_head) and put back when the list is left with its x or a panel button
+    // (leave_topics): the network is on screen again, so title and address name it again.
+    let network_head = null;
+    function remember_network_head() {
+        if (!globalThis.my_network || !history.state || !history.state.search) return;
+        const description = document.querySelector('meta[name="description"]');
+        const canonical = document.querySelector('link[rel="canonical"]');
+        network_head = { title: document.getElementById("div_graph_title").innerHTML, doc_title: document.title,
+            description: description ? description.getAttribute("content") : null,
+            path: canonical ? canonical.getAttribute("href").replace("https://pubscan.org", "") : location.pathname,
+            url: location.pathname + location.search, state: history.state };
+    }
+    function leave_topics() {
+        const shown = !document.getElementById("div_topics").classList.contains("hidden");
+        hide_topics();
+        if (!shown || !globalThis.my_network || !network_head) return;
+        document.getElementById("div_graph_title").innerHTML = network_head.title;
+        set_page_head(network_head.doc_title, network_head.description, network_head.path);
+        if (history.state && history.state.topic) window.history.pushState(network_head.state, '', network_head.url);
+    }
+
     // closing a topic list (its x, or Back to the start address) while no network was ever drawn: the start page
     // with its explanations and example topics is shown again instead of an empty area
     function back_to_start_if_empty() {
@@ -2634,6 +2675,7 @@ function swap_pub_mobile() {
         ac_tooltip.hide();
         topic_current = term;
         const view = document.getElementById("div_topics");
+        if (view.classList.contains("hidden")) remember_network_head();   // the list opens over a network: keep what the header and the address said
         view.style.top = Math.round(document.getElementById("mynetwork").getBoundingClientRect().top) + "px";
         document.getElementById("topics_title").innerHTML = esc(term.name) + '<span class="topics_kind">' + esc(topic_kind_label(term)) + '</span>';
         if (!prefetched) {
@@ -2904,7 +2946,7 @@ function swap_pub_mobile() {
                 <ul>
                     <li><b>Top authors of a topic</b> &mdash; the list of the authors publishing most on a topic no longer counts preprints, which can be posted in any number; journal articles, reviews, conference papers, books and the other publication types count as before. The Topics panel of an author still counts every publication.</li>
                     <li><b>Several topics while you type</b> &mdash; the search box suggests up to three matching topics and keywords (e.g. <i>RNA protein</i>: &ldquo;RNA and protein synthesis mechanisms&rdquo; and &ldquo;RNA-binding protein&rdquo;), each with its leading authors, instead of only the best match.</li>
-                    <li><b>Main topics of an author</b> &mdash; the publication list of an author starts with labels of their four main topics; a label shows the author&rsquo;s rank when they are among the top 100 authors of the topic, and opens the topic&rsquo;s author list.</li>
+                    <li><b>Main topics of an author</b> &mdash; the publication list of an author starts with labels of their three main topics; a label shows the author&rsquo;s rank when they are among the top 100 authors of the topic, and opens the topic&rsquo;s author list.</li>
                     <li><b>Browse topics on the start page</b> &mdash; the start page lists all topics by field, and while you type into the search box it lists every matching topic and keyword. The separate topics page is gone.</li>
                 </ul>
             </div>

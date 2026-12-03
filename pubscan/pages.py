@@ -161,7 +161,7 @@ def affiliation_html(affiliation):
             + (f" ({year})" if year else "") + '"><i class="fas fa-university"></i>' + esc(affiliation_text(affiliation)) + "</div>")
 
 
-TOPIC_CHIPS = 4       # main topics of an author shown as labels in the header of the publication list (the same number is in web/index.html)
+TOPIC_CHIPS = 3       # main topics of an author shown as labels in the header of the publication list (the same number is in web/index.html)
 
 
 def topic_chips_html(topics):

@@ -32,6 +32,10 @@ Hidden authors. hidden_authors.tab (next to this script, or the file named by th
 lists ORCID iDs that are left out altogether: OpenAlex author records that mix the papers of several people
 under an ORCID iD whose owner claims none of them. The server hides them at once; here they do not enter the build.
 
+Reassignments. reassignments.tab (read by reassign.py) lists OpenAlex author records that carry the ORCID iD of
+another person, and the works on which that iD stands for them: the record and those works are counted for the
+right iD. This is applied before the exclusions and the hidden authors, and only here, at build time.
+
 Authors. Every ORCID of authors.tab.gz that has a name and at least one publication, numbered 0..N-1 in sorted
 ORCID order (the author id). Who wrote what is taken from OpenAlex as it is (exclusions.tab aside). The name is
 the one the person states in the ORCID record (given names and family name; orcid_records.tab.gz, written by
@@ -78,6 +82,8 @@ import unicodedata
 import zlib
 
 import numpy as np
+
+import reassign
 from unidecode import unidecode
 
 # OpenAlex work types that count as publications when a work has no PubMed id (works with one always count)
@@ -333,6 +339,8 @@ if __name__ == "__main__":
     # ------------------------------------------------------------ authors: ORCID -> name, sorted ORCID table
     print(f"Reading {authors_path} ...", flush=True)
     name_of = {}                                              # ORCID (bytes, check digit in upper case) -> name
+    reassigned_records, reassigned_works = reassign.load()
+    print(f"  {len(reassigned_records):,} author records and {sum(map(len, reassigned_works.values())):,} author entries of works to give to another ORCID iD ({reassign.PATH})", flush=True)
     csv.field_size_limit(1 << 30)
     with gzip.open(authors_path, "rt", encoding="utf-8", newline="") as f:
         reader = csv.reader(f, delimiter="\t")
@@ -343,6 +351,11 @@ if __name__ == "__main__":
                 continue
             orcid = row[2].replace("https://orcid.org/", "").strip().upper().encode("utf-8")[:19]
             name = row[1].strip()
+            if reassigned_records:
+                right = reassigned_records.get(row[0].rsplit("/", 1)[-1])
+                if right:                                     # reassignments.tab: the record of another person
+                    orcid = right.encode("utf-8")
+                    stats["author records given to another ORCID iD (reassignments.tab)"] += 1
             if orcid and name:
                 works = int(row[4]) if len(row) > 4 and row[4].isdigit() else 0
                 if works >= works_of.get(orcid, -1):          # several records with one ORCID: the one with the most
@@ -388,6 +401,7 @@ if __name__ == "__main__":
     exclusions = {work.encode(): {o.encode() for o in orcids} for work, orcids in load_exclusions(EXCLUSIONS).items()}
     print(f"  {sum(map(len, exclusions.values())):,} wrong author-publication pairs to leave out ({EXCLUSIONS})", flush=True)
     wrong_of = exclusions.get
+    moves_of = {work.encode(): [(w.encode(), n, r.encode()) for w, n, r in moves] for work, moves in reassigned_works.items()}.get
     hidden = {o.encode() for o in load_hidden(HIDDEN)}
     print(f"  {len(hidden):,} hidden authors to leave out ({HIDDEN})", flush=True)
     seen_pmid = np.zeros(1 << 26, dtype=bool)
@@ -436,8 +450,11 @@ if __name__ == "__main__":
             doi = b""                                         # the link of a PubMed publication goes to PubMed
         ids = []
         wrong = wrong_of(work_id)
-        for o in orcids.split(b";"):
-            o = o[:19].upper()
+        orcids = [o[:19].upper() for o in orcids.split(b";")]
+        moves = moves_of(work_id)
+        if moves:                                             # reassignments.tab: the iD of another person on this work
+            stats["author entries given to another ORCID iD (reassignments.tab)"] += reassign.move(orcids, moves)
+        for o in orcids:
             if wrong and o in wrong:                          # exclusions.tab: not an author of this work
                 stats["author entries left out by the exclusion file"] += 1
                 continue
@@ -685,7 +702,7 @@ if __name__ == "__main__":
             "dropped": dict(dropped_types.most_common()), "notes": dict(stats),
             "works_rows": n_rows,
             "source": os.path.abspath(works_path), "source_mtime": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(os.path.getmtime(works_path))),
-            "authors_source": os.path.abspath(authors_path), "exclusions": sum(map(len, exclusions.values())), "hidden_authors": len(hidden), "built": time.strftime("%Y-%m-%d %H:%M:%S")}
+            "authors_source": os.path.abspath(authors_path), "exclusions": sum(map(len, exclusions.values())), "hidden_authors": len(hidden), "reassigned_records": len(reassigned_records), "reassigned_work_entries": sum(map(len, reassigned_works.values())), "built": time.strftime("%Y-%m-%d %H:%M:%S")}
     json.dump(meta, open(os.path.join(out_dir, "meta.json"), "w"), indent=1)
     total = sum(os.path.getsize(os.path.join(out_dir, f)) for f in os.listdir(out_dir))
     print(f"Graph built in {out_dir}: {N:,} authors, {M:,} publications ({n_pmid:,} with a PubMed id), {total / 2**30:.2f} GB, {time.time() - t0:.0f}s")

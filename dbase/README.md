@@ -80,6 +80,16 @@ the exclusions and from then on shows no network, no co-author node, no name sug
 that ORCID iD; `openalex/db_graph.py` leaves the author out of the next build (until then the publication counts
 of a topic still include the author's papers).
 
+### Giving papers back to their author
+
+OpenAlex sometimes puts the ORCID iD of one person on the author record of another. pubScan identifies an author
+by the ORCID iD, so the second person is missing and the papers stand on the page of the first. Add lines to
+`openalex/reassignments.tab` (its header describes them): one for the OpenAlex author record with the right ORCID
+iD, and one per work with the wrong and the right ORCID iD. Unlike the two files above this needs a build
+(`db_graph.py`, `db_affiliations.py`, `db_names.py`, `db_topics.py`, `sitemap.py`): a new author needs a place in the
+data. Name, name alternatives and affiliation of the record go to the right iD; after the next extraction of the
+works (`3_publications.py`) the lines for single works are no longer needed.
+
 ### Putting a new build into service
 
 The server opens the files read-only and keeps them mapped, so never change them in place: build next to the

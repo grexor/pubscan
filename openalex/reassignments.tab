@@ -1,0 +1,25 @@
+# Authors whose OpenAlex record carries the ORCID iD of another person. pubScan identifies an author by the ORCID
+# iD, so such a person is missing and the papers stand on the page of the owner of the wrong iD. The lines here
+# give the papers back; they are read when the data is built (db_graph.py, db_affiliations.py, db_names.py and
+# 3_publications.py through reassign.py), so a new line takes effect with the next build, not at once.
+# Two kinds of lines (tab or blank separated, a note may follow; # starts a comment):
+#   A<number>  <right ORCID iD>                     the OpenAlex author record belongs to this iD: its name, name
+#                                                   alternatives and affiliation go to that author, and at the next
+#                                                   extraction of the works (3_publications.py) its papers too
+#   W<number>  <wrong ORCID iD>  <right ORCID iD>   on this work the wrong iD stands for the author with the right
+#                                                   iD (needed until the works are extracted again). When the wrong
+#                                                   iD is on the work several times, the first one is replaced;
+#                                                   write <wrong ORCID iD>:2 for the second, and so on.
+
+# Annika Lisa Gable: OpenAlex record A5010825633 carries the iD of Clive D'Santos (reported 2026-12-02)
+A5010825633	0000-0002-8965-0848	Annika L. Gable, SIB Swiss Institute of Bioinformatics
+W2900569176	0000-0003-4592-0487	0000-0002-8965-0848	STRING v11
+W4308834893	0000-0003-4592-0487	0000-0002-8965-0848	The STRING database in 2023
+W2029457788	0000-0003-4592-0487	0000-0002-8965-0848	webSDA
+W4296394116	0000-0003-4592-0487	0000-0002-8965-0848	Systematic assessment of pathway databases
+W3009046244	0000-0003-4592-0487	0000-0002-8965-0848	ChromID
+W3011792186	0000-0003-4592-0487	0000-0002-8965-0848	ChromID, publisher correction
+W2785559034	0000-0003-4592-0487	0000-0002-8965-0848	Asparagine bioavailability governs metastasis
+W4245969149	0000-0003-4592-0487	0000-0002-8965-0848	Asparagine bioavailability, erratum (the second entry of the iD is Clive D'Santos)
+W1979486580	0000-0003-4592-0487	0000-0002-8965-0848	A model of breast cancer heterogeneity
+W4302444841	0000-0003-4592-0487	0000-0002-8965-0848	A model of breast cancer heterogeneity, second record

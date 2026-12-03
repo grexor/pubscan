@@ -1,0 +1,15 @@
+# Affiliations put right by hand: the affiliation of an author as it is shown, in place of the one from OpenAlex.
+#
+# OpenAlex matches the affiliation text on a work to an institution of its list. The match can be wrong, and an
+# institution that is not on the list cannot be matched at all. A line here sets the affiliation of one ORCID iD,
+# or takes it away. Read by db_affiliations.py; only the affiliation files change (no author is added or moved), so
+#   python db_affiliations.py <graph folder> authors.tab.gz
+# and a reload of the server are enough.
+#
+# Cells are separated by TABS (names have spaces); text after # is a remark:
+#   <ORCID iD> <TAB> <institution> <TAB> <country, two letters> <TAB> <year>
+# Country and year can be left out. A line with the ORCID iD alone means: show no affiliation.
+#
+# 2026-12-03: reported by the author. OpenAlex (data of 2026-11-22) had matched her works to "Atenisi Institute", TO;
+# the works name "Somatic Rising Institute", which is not in the ROR list OpenAlex matches against.
+0009-0003-9048-5821	Somatic Rising Institute	US

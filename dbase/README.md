@@ -90,6 +90,11 @@ iD, and one per work with the wrong and the right ORCID iD. Unlike the two files
 data. Name, name alternatives and affiliation of the record go to the right iD; after the next extraction of the
 works (`3_publications.py`) the lines for single works are no longer needed.
 
+OpenAlex matches the affiliation text on a work to an institution of its list; the match can be wrong, and an
+institution that is not on the list cannot be matched. A line in `openalex/affiliations.tab` (its header describes
+it) sets the affiliation shown for one ORCID iD, or takes it away. Only the affiliation files change:
+`python db_affiliations.py <graph folder> authors.tab.gz` (about 1.5 minutes) and a reload of the server.
+
 ### Putting a new build into service
 
 The server opens the files read-only and keeps them mapped, so never change them in place: build next to the

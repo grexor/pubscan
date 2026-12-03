@@ -8,6 +8,10 @@ records can carry one ORCID iD; the affiliation of the record with the most work
 equals), among the records that have one. The page shows it with the publications of an author. A record listed
 in reassignments.tab counts for the ORCID iD named there.
 
+affiliations.tab (next to this script, or the file named by the environment variable AFFILIATIONS; its header
+describes it) sets the affiliation of single ORCID iDs by hand, or takes it away: for a wrong match by OpenAlex
+and for an institution OpenAlex does not know.
+
 An affiliation is what the works say, not what the person states: it can be out of date (the year tells), and
 where OpenAlex has attached the works of a namesake it can be the namesake's.
 
@@ -76,6 +80,31 @@ with gzip.open(authors_path, "rt", encoding="utf-8", newline="") as f:
         year = int(row[c_year]) if row[c_year].isdigit() else 0
         author_year[i] = year if 0 < year <= MAX_YEAR else 0
 
+n_by_hand = 0                                         # affiliations.tab: affiliations put right by hand
+by_hand_path = os.environ.get("AFFILIATIONS") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "affiliations.tab")
+if os.path.exists(by_hand_path):
+    with open(by_hand_path, encoding="utf-8") as f:
+        for line in f:
+            cells = [cell.strip() for cell in line.split("#")[0].split("\t")]
+            orcid = cells[0].rsplit("/", 1)[-1].upper()
+            if len(orcid) != 19:
+                continue
+            i = author_of.get(orcid.encode("utf-8"))
+            if i is None:
+                print(f"  {by_hand_path}: {orcid} is not an author of the graph, line skipped", flush=True)
+                continue
+            name, country, year = (cells[1:4] + ["", "", ""])[:3]
+            n_by_hand += 1
+            if not name:
+                author_institution[i], author_year[i] = -1, 0
+                continue
+            key = name + "\t" + country.upper()[:2]
+            k = institution_of.get(key)
+            if k is None:
+                k = institution_of[key] = len(institution_of)
+            author_institution[i] = k
+            author_year[i] = int(year) if year.isdigit() and 0 < int(year) <= MAX_YEAR else 0
+
 names = [key.encode("utf-8") for key in institution_of]          # in index order
 off = np.zeros(len(names) + 1, dtype=np.int64)
 np.cumsum([len(b) for b in names], out=off[1:])
@@ -90,9 +119,10 @@ n_authors = int((author_institution >= 0).sum())
 meta_path = os.path.join(graph_dir, "meta.json")
 meta = json.load(open(meta_path))
 meta["affiliations"] = {"authors_with_one": n_authors, "institutions": len(names), "source": os.path.abspath(authors_path),
+                        "set_by_hand": n_by_hand,
                         "built": time.strftime("%Y-%m-%d %H:%M:%S")}
 json.dump(meta, open(meta_path + ".tmp", "w"), indent=1)
 os.replace(meta_path + ".tmp", meta_path)
 size = sum(os.path.getsize(os.path.join(graph_dir, name + ".npy")) for name in files)
 print(f"Affiliations written to {graph_dir}: {n_authors:,} of {N:,} authors ({100 * n_authors / max(N, 1):.1f} %) at {len(names):,} institutions "
-      f"({n_with:,} of {n_rows:,} author records carry one), {size / 2**20:.0f} MB, {time.time() - t0:.0f}s")
+      f"({n_with:,} of {n_rows:,} author records carry one, {n_by_hand} set by hand), {size / 2**20:.0f} MB, {time.time() - t0:.0f}s")

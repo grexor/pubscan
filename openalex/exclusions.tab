@@ -4,3 +4,4 @@
 # changes, so a new line takes effect within seconds; openalex/db_graph.py leaves them out of the next build.
 # One pair per line: OpenAlex work id, ORCID iD, and a note (tab or blank separated). # starts a comment.
 W1993511373	0009-0001-7888-6687	the 1997 X-ray paper lists "G. Z. Rot", another person
+W4409467792	0000-0001-6161-0118	the 2025 thermal shift preprint is by Stephane Pelletier of Indiana University (0000-0002-1127-0212), reported by the author 2026-12-04

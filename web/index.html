@@ -175,7 +175,7 @@
         <div style="text-align: left; padding: 2px; z-index: 1000;">
             <div id="div_search_input" style="padding-left: 0px; z-index: 1000; position: relative;">
                 <input id="autoComplete" placeholder="Author name or topic..." autocomplete="off"/>
-                <button id="btnm_clear" class="hidden" style="position: absolute; right: 23px; top: 9px; cursor: pointer; color: #aaa; font-size: 14px;">
+                <button id="btnm_clear" class="hidden" type="button" title="Clear the search" aria-label="Clear the search" style="position: absolute; right: 23px; top: 9px; cursor: pointer; color: #aaa; font-size: 14px;">
                     <i class="fas fa-times"></i>
                 </button>
             </div>
@@ -521,18 +521,10 @@
         function adjust_pub() { toggle_side_panel("btn_pub"); }
 
         function clear_search() {
-            if (!isMobile()) {
-                document.querySelector("#autoComplete").value = "";
-                document.getElementById("btn_clear").classList.add("hidden");
-                document.querySelector("#autoComplete").focus();
-            }
-            else {
-                document.getElementById("btnm_clear").classList.add("hidden");
-                const input = document.querySelector("#autoComplete");
-                input.value = "";
-                update_clear_button();   // update visibility correctly
-                input.focus();
-            }
+            const input = document.querySelector("#autoComplete");
+            input.value = "";
+            update_clear_button();
+            input.focus();
         }
 
         function clear_search_nodes() {
@@ -1390,6 +1382,33 @@
         }
     }, true);
 
+    // "Searching...": shown when the answer to the typed text takes longer than SEARCHING_AFTER ms (a busy server, a
+    // slow connection), so that an empty or an outdated list is not taken for the answer
+    const SEARCHING_AFTER = 300;
+    let searching_timer = null;
+    function searching_start() {
+        clearTimeout(searching_timer);
+        searching_timer = setTimeout(function () {
+            const input = document.querySelector("#autoComplete");
+            if (document.activeElement !== input) return;
+            const list = input.parentNode.querySelector(":scope > ul");
+            if (list && suggestions_open()) { list.classList.add("ac_stale"); return; }
+            let note = input.parentNode.querySelector(":scope > .ac_searching");
+            if (!note) {
+                note = document.createElement("div");
+                note.className = "ac_searching";
+                note.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i>Searching...';
+                input.parentNode.appendChild(note);
+            }
+            note.hidden = false;
+        }, SEARCHING_AFTER);
+    }
+    function searching_done() {
+        clearTimeout(searching_timer);
+        for (const note of document.querySelectorAll(".autoComplete_wrapper > .ac_searching")) note.hidden = true;
+        for (const list of document.querySelectorAll(".autoComplete_wrapper > ul.ac_stale")) list.classList.remove("ac_stale");
+    }
+
     function suggestions_open() {
         const list = document.querySelector("#div_search_input .autoComplete_wrapper > ul");
         return !!list && !list.hasAttribute("hidden") && list.children.length > 0;
@@ -1416,6 +1435,7 @@
             autocompleteAbortController = new AbortController();
             const autocomplete_signal = autocompleteAbortController.signal;
             const selections_before = suggestion_selections;
+            searching_start();
 
             try {
                 const response = await fetch(
@@ -1433,6 +1453,9 @@
                     console.error("Fetch error:", err);
                     return [];
                 }
+            } finally {
+                // (an answer that a newer request has replaced leaves the note to that request)
+                if (autocompleteAbortController && autocompleteAbortController.signal === autocomplete_signal) searching_done();
             }
         },
         keys: ["label"],
@@ -1455,6 +1478,9 @@
             } else if (rec.type === "all_topics") {
                 item.classList.add("ac_all_topics");
                 item.innerHTML = '<i class="fas fa-list"></i>' + (rec.n === 1 ? '1 topic or keyword' : 'All ' + format_count(rec.n) + ' topics and keywords') + ' matching “' + esc(rec.label) + '”';
+            } else if (rec.type === "all_authors") {
+                item.classList.add("ac_all_topics", "ac_all_authors");
+                item.innerHTML = '<i class="fas fa-users"></i>' + (rec.n === 1 ? 'Show the author' : 'Show all ' + format_count(rec.n) + ' authors') + ' matching “' + esc(rec.label) + '”';
             } else if (rec.type === "topic_author") {
                 item.classList.add("ac_topic_author");
                 // on phones the name and the number of publications; the ORCID iD is left out there (a name is always shown with it elsewhere)
@@ -1481,6 +1507,14 @@
                     update_clear_button();
                     tb_sync();
                     tb_show();
+                    return;
+                }
+                if (rec.type === "all_authors") {    // the typed text stays in the field; the table of the matching authors opens under the box
+                    suppressSuggestions = true;
+                    document.querySelector("#autoComplete").blur();
+                    document.querySelector("#autoComplete").value = rec.label;
+                    update_clear_button();
+                    show_author_results(rec.label);
                     return;
                 }
                 if (rec.type === "topic") {
@@ -1565,12 +1599,132 @@
         }
         // on the start page, whenever topics or keywords match: a row that leads to the list of all of them on the page
         const all = (data && data.n_terms) || 0;
-        if (all > 0 && !document.getElementById("div_splash").classList.contains("hidden"))
+        const on_start = !document.getElementById("div_splash").classList.contains("hidden");
+        const phone = document.documentElement.classList.contains("phone");
+        // on the start page, when more authors match than the list names (none of them while topics match): a row
+        // that opens the table of all of them under the search box. Under the names when only names are listed;
+        // with topics it stands before the row of all topics (who types a name looks for the authors).
+        const n_authors = (data && data.n_authors) || 0;
+        const authors_row = on_start && n_authors > names.length ? { type: "all_authors", label: query, n: n_authors } : null;
+        if (authors_row && !topic.length) names.push(authors_row);
+        if (authors_row && topic.length && phone) topic.push(authors_row);
+        if (all > 0 && on_start)
             // (first on a desktop, where the list is longer than its box; last on a phone, where four rows fit)
-            topic[document.documentElement.classList.contains("phone") ? "push" : "unshift"]({ type: "all_topics", label: query, n: all });
+            topic[phone ? "push" : "unshift"]({ type: "all_topics", label: query, n: all });
+        if (authors_row && topic.length && !phone && !names.includes(authors_row)) topic.unshift(authors_row);
         // the topics, each followed by its top authors, come first, then the names that happen to match
         return topic.concat(names);
     }
+
+    // ---- all authors matching the text of the search box (action author_search): a table under the box of the
+    // start page, opened with "Show all N authors" in the suggestions. It stays while the text of the box is the
+    // one it was made for (ar_sync) and goes with the start page.
+    let ar_text = null;                  // the text whose authors are listed (null: no table)
+    let ar_abort = null;
+
+    function ar_hide() {
+        ar_text = null;
+        try { if (ar_abort) ar_abort.abort(); } catch (e) {}
+        const box = document.getElementById("ar_results");
+        box.classList.add("hidden");
+        box.innerHTML = "";
+    }
+
+    function ar_sync(text) {             // (text of the search box while the start page is shown, else "")
+        if (ar_text !== null && text !== ar_text.trim()) ar_hide();
+    }
+
+    function ar_head(html) {
+        return '<div class="tb_head"><span>' + html + '</span><a class="tb_close ar_close" href="#">close</a></div>';
+    }
+
+    // auto: opened by the page itself when the search box is left with a text in it (see the blur listener below).
+    // Then nothing is shown before the answer, nothing when no author matches, and the page is not scrolled.
+    function show_author_results(text, auto) {
+        const box = document.getElementById("ar_results");
+        ar_text = text;
+        try { if (ar_abort) ar_abort.abort(); } catch (e) {}
+        ar_abort = new AbortController();
+        if (!auto) {
+            box.classList.remove("hidden");
+            box.innerHTML = ar_head('<i class="fas fa-circle-notch fa-spin" style="margin-right: 8px; color: #6f9be8;"></i>Searching authors matching “' + esc(text) + '”...');
+        }
+        fetch("/gw/index.py?action=author_search&q=" + encodeURIComponent(text) + (auto ? "&from=auto" : ""), { signal: ar_abort.signal }).then(r => r.json()).then(data => {
+            if (ar_text !== text) return;
+            if (auto && !(data && data.authors && data.authors.length)) return;      // a topic, or nothing: no table
+            box.classList.remove("hidden");
+            render_author_results(text, data, auto);
+        }).catch(error => {
+            if (!auto && error.name !== "AbortError" && ar_text === text) box.innerHTML = ar_head("Could not load the authors.");
+        });
+    }
+
+    // Leaving the search box of the start page with a text in it and nothing picked (a click beside it, the Tab key,
+    // the keyboard of a phone put away) opens the table of the authors matching the text. Not when the click went
+    // to a link, a button or a suggestion (the visitor is on the way somewhere, and a table arriving above would
+    // move the page under the pointer), not after Enter, and a moment later, when the click is over.
+    let ar_pointer = null;               // {target, time} of the last press of a pointer
+    let ar_no_auto_until = 0;
+    document.addEventListener("pointerdown", function (e) { ar_pointer = { target: e.target, time: Date.now() }; }, true);
+    document.querySelector("#autoComplete").addEventListener("blur", function () {
+        const input = this, text = input.value.trim(), selections = suggestion_selections;
+        const pressed = ar_pointer && Date.now() - ar_pointer.time < 600 ? ar_pointer.target : null;
+        setTimeout(function () {
+            if (suggestion_selections !== selections || Date.now() < ar_no_auto_until) return;
+            if (document.getElementById("div_splash").classList.contains("hidden") || !document.hasFocus()) return;
+            if (document.activeElement === input || input.value.trim() !== text) return;
+            if (text.length < 2 || /\d{4}-\d{4}-\d{4}-\d{3}[\dXx]$/.test(text)) return;
+            if (ar_text !== null && ar_text.trim() === text) return;                 // its table is there
+            if (pressed instanceof Element && pressed.closest("a, button, li, input, select, #ar_results")) return;
+            show_author_results(text, true);
+        }, 250);
+    });
+
+    function render_author_results(text, data, auto) {
+        const box = document.getElementById("ar_results");
+        const authors = (data && data.authors) || [];
+        if (!authors.length) { box.innerHTML = ar_head("No author matches “" + esc(text) + "”"); return; }
+        const n = data.n || authors.length;
+        let note = "";
+        if (data.ranked < n) note = "Too many to compare them all: these are the " + authors.length + " with the most publications among " + format_count(data.ranked)
+            + " of them. Type more of the name (a first name or an initial) to narrow the list.";
+        else if (authors.length < n) note = "The " + authors.length + " with the most publications are listed. Type more of the name to narrow the list.";
+        const most = Math.max(1, ...authors.map(a => a.n));
+        // a narrow window has room for the author and the number: the affiliation stands under the name, no topics
+        const narrow = document.body.classList.contains("mobile");
+        let html = ar_head("<b>" + format_count(n) + "</b> " + (n === 1 ? "author matches" : "authors match") + " “" + esc(text) + "”")
+            + (note ? '<div class="ar_note">' + note + '</div>' : '')
+            + '<table><colgroup><col style="width: ' + (narrow ? 30 : 38) + 'px"><col>' + (narrow ? '' : '<col style="width: 27%"><col style="width: 30%">') + '<col style="width: ' + (narrow ? 96 : 132) + 'px"></colgroup>'
+            + '<tr><th class="num">#</th><th>Author</th>' + (narrow ? '' : '<th>Affiliation</th><th>Main topics</th>') + '<th class="num">Publications</th></tr>';
+        authors.forEach((a, i) => {
+            const aff = a.aff ? affiliation_text(a) : "";
+            html += '<tr class="ar_row" data-query="' + esc(a.label) + '"><td class="num ar_rank">' + (i + 1) + '</td>'
+                + '<td><a href="' + esc(author_href(a.name || a.orcid, a.orcid)) + '" class="ar_author">' + esc(a.name || a.orcid) + '</a>'
+                + '<span class="ar_orcid">' + esc(a.orcid) + '</span>' + (aff ? '<span class="ar_aff_small">' + esc(aff) + '</span>' : '') + '</td>'
+                + (narrow ? '' : '<td class="ar_aff" title="' + esc(aff) + '">' + (aff ? esc(aff) : '<span class="ar_none">&ndash;</span>') + '</td>'
+                    + '<td class="ar_topics">' + ((a.topics || []).map(t => '<span title="' + esc(t) + '">' + esc(t) + '</span>').join("") || '<span class="ar_none">&ndash;</span>') + '</td>')
+                + '<td class="num ar_pubs"><span class="topics_bar"><span style="width: ' + Math.max(2, Math.round(100 * a.n / most)) + '%"></span></span>' + format_count(a.n) + '</td></tr>';
+        });
+        box.innerHTML = html + '</table>';
+        // the search box at the top of the visible part, the table under it
+        const slot = document.getElementById("hero_search_slot");
+        if (!auto && slot && slot.getBoundingClientRect().height > 0) slot.closest(".ab_hero_search").scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+
+    document.addEventListener("click", function (e) {      // (the table stands further down the page than this script)
+        if (!(e.target instanceof Element) || !e.target.closest("#ar_results")) return;
+        if (e.target.closest("a.ar_close")) { e.preventDefault(); ar_hide(); return; }
+        const row = e.target.closest("tr.ar_row");            // anywhere on the row opens the network
+        if (!row) return;
+        if (!plain_click(e) && e.target.closest("a.ar_author")) return;   // the page of the author in a new tab
+        e.preventDefault();
+        const query = row.getAttribute("data-query");
+        suppressSuggestions = true;
+        document.querySelector("#autoComplete").value = query;
+        update_clear_button();
+        get_author_network(query);
+        $('#mynetwork').focus();
+    });
 
     function topic_kind_label(term) {
         if (term.kind === "topic") return "topic in " + (term.subfield || term.field || "OpenAlex");
@@ -1626,15 +1780,14 @@
 
   <script>
 
+    // The x that empties the search box, shown while there is text in it. The one inside the field (btnm_clear)
+    // serves phones and the large box of the start page, which it moves with; the one of the bar (btn_clear) serves
+    // the box in the bar on a desktop.
     function update_clear_button() {
-        if (document.querySelector("#autoComplete").value != "") {
-            if (!isMobile()) {
-                document.getElementById("btn_clear").classList.remove("hidden");    
-            }
-            else {
-                document.getElementById("btnm_clear").classList.remove("hidden");
-            }
-        }        
+        const filled = document.querySelector("#autoComplete").value != "";
+        const inside = isMobile() || document.body.classList.contains("search_in_hero");
+        document.getElementById("btnm_clear").classList.toggle("hidden", !(filled && inside));
+        document.getElementById("btn_clear").classList.toggle("hidden", !(filled && !inside));
     }
 
     function update_nodes_clear_button() {
@@ -1653,6 +1806,8 @@
     document.querySelector("#autoComplete").addEventListener("keydown", function(e) {
         if (e.key === "Enter") {
             suppressSuggestions = true;
+            ar_no_auto_until = Date.now() + 3000;     // Enter opens the first match: no table of all authors meanwhile
+            searching_done();
             autoCompleteJS.close();        
             const value = e.target.value.trim();
             search_text(value);
@@ -1674,6 +1829,10 @@
 
     document.querySelector("#autoComplete").addEventListener("input", function(e) {
         update_clear_button();
+    });
+
+    document.querySelector("#autoComplete").addEventListener("blur", function(e) {
+        searching_done();
     });
 
     document.querySelector("#autoComplete").addEventListener("focus", function(e) {
@@ -1868,6 +2027,53 @@
     .autoComplete_wrapper > ul > li.ac_all_topics { color: #2f6fd0; }
     html.phone .autoComplete_wrapper > ul > li.ac_all_topics { border-top: 1px solid #eeeeee; margin-top: 0.4rem; padding-top: 0.5rem; }
     .autoComplete_wrapper > ul > li.ac_all_topics i { margin-right: 6px; }
+    /* the row that opens the table of all matching authors under the search box: the last of the list */
+    .autoComplete_wrapper > ul > li.ac_all_authors { border-top: 1px solid #eeeeee; margin-top: 0.4rem; padding-top: 0.5rem; }
+    .autoComplete_wrapper > ul > li.ac_all_authors:first-child { border-top: none; margin-top: 0.3rem; padding-top: 0.3rem; }
+    html.phone .autoComplete_wrapper > ul > li.ac_all_authors + li.ac_all_topics { border-top: none; margin-top: 0; padding-top: 0.3rem; }
+    /* "Searching..." while the answer to the typed text is on its way (shown when it takes longer than a moment):
+       a box in the place of the list, or, over a list that is still open, a line at its top with the list paled */
+    .autoComplete_wrapper > .ac_searching { position: absolute; left: 0; right: 0; margin: 0.5rem 0 0 0; padding: 0.55rem 0.9rem; z-index: 1000; box-sizing: border-box; text-align: left;
+        font-size: 0.9rem; color: #8a94a3; background: #ffffff; border: 1px solid rgba(33, 33, 33, 0.07); border-radius: 0.6rem; box-shadow: 0 3px 6px rgba(149, 157, 165, 0.15); }
+    .autoComplete_wrapper > .ac_searching i { margin-right: 8px; color: #6f9be8; }
+    #div_search_input .autoComplete_wrapper > .ac_searching { width: 540px; right: auto; }
+    body.mobile #div_search_input .autoComplete_wrapper > .ac_searching, #hero_search_slot #div_search_input .autoComplete_wrapper > .ac_searching { width: auto; right: 0; }
+    #hero_search_slot .autoComplete_wrapper > .ac_searching { font-size: 1rem; }
+    .autoComplete_wrapper > ul.ac_stale > li { opacity: 0.45; }
+    .autoComplete_wrapper > ul.ac_stale::before { content: "Searching..."; display: block; padding: 0.45rem 0.8rem 0.2rem 0.8rem; font-size: 0.85rem; color: #8a94a3; text-align: left; }
+    /* all authors matching the text of the search box: a table under the box ("Show all N authors" in the list) */
+    #div_splash .ab_about #ar_results { margin: 18px -150px 0 -150px; padding: 14px 18px 12px 18px; background: #ffffff; border: 1px solid #e6e9ee; border-radius: 10px; box-shadow: 0 1px 4px rgba(40, 60, 90, 0.06); text-align: left; }
+    #div_splash .ab_about .ab_hero_search { scroll-margin-top: 56px; }
+    html.phone #div_splash .ab_about .ab_hero_search { scroll-margin-top: 62px; }
+    @media (max-width: 1040px) { #div_splash .ab_about #ar_results { margin-left: 0; margin-right: 0; } }
+    :is(#ar_results, #tb_results) .ar_note { font-size: 13.5px; color: #9a9a9a; padding: 0 0 8px 0; line-height: 1.4; }
+    :is(#ar_results, #tb_results) table { border-collapse: separate; border-spacing: 0; width: 100%; table-layout: fixed; border: 1px solid #edf0f4; border-radius: 8px; overflow: hidden; margin-top: 6px; }
+    :is(#ar_results, #tb_results) th { text-align: left; font-weight: 600; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: #8a94a3; background: #f6f8fb; padding: 6px 10px; border-bottom: 1px solid #e6e9ee; white-space: nowrap; }
+    :is(#ar_results, #tb_results) th.num, :is(#ar_results, #tb_results) td.num { text-align: right; }
+    :is(#ar_results, #tb_results) td { padding: 5px 10px; font-size: 13px; line-height: 17px; border-bottom: 1px solid #f3f5f8; vertical-align: middle; color: #666666; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+    :is(#ar_results, #tb_results) tr:last-child td { border-bottom: none; }
+    :is(#ar_results, #tb_results) tr.ar_row { cursor: pointer; }
+    :is(#ar_results, #tb_results) tr.ar_row:nth-child(odd) td { background: #fbfcfe; }
+    :is(#ar_results, #tb_results) tr.ar_row:hover td { background: #eef5ff; }
+    :is(#ar_results, #tb_results) td.ar_rank { color: #b0b7c2; font-size: 12px; padding-right: 2px; }
+    :is(#ar_results, #tb_results) a.ar_author { color: #2f6fd0; text-decoration: none; font-size: 14px; }
+    :is(#ar_results, #tb_results) tr.ar_row:hover a.ar_author { color: #0041a8; }
+    :is(#ar_results, #tb_results) .ar_orcid { display: block; color: #a3abb7; font-size: 11px; line-height: 14px; }
+    :is(#ar_results, #tb_results) .ar_aff_small { display: none; }
+    :is(#ar_results, #tb_results) td.ar_topics { font-size: 12px; line-height: 15px; color: #7a8594; }
+    :is(#ar_results, #tb_results) td.ar_topics span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    :is(#ar_results, #tb_results) td.ar_pubs { white-space: nowrap; }
+    :is(#ar_results, #tb_results) .topics_bar { width: 70px; }
+    :is(#ar_results, #tb_results) .ar_none { color: #c3cad4; }
+    /* (the same table lists the topics and keywords matching the text, in the topic browser: #tb_results) */
+    #tb_results td.tb_kind { font-size: 12px; color: #7a8594; white-space: nowrap; }
+    #tb_results .ar_aff_small { white-space: normal; }
+    html.phone #div_splash .ab_about #ar_results { margin: 12px 0 0 0; padding: 12px 10px 8px 10px; }
+    body.mobile :is(#ar_results, #tb_results) .topics_bar { display: none; }
+    body.mobile :is(#ar_results, #tb_results) .ar_aff_small { display: block; font-size: 12px; line-height: 15px; color: #8a94a3; }
+    body.mobile :is(#ar_results, #tb_results) .ar_orcid { display: none; }
+    body.mobile :is(#ar_results, #tb_results) td { white-space: normal; padding: 7px 8px; }
+    body.mobile :is(#ar_results, #tb_results) a.ar_author { font-size: 15px; }
     #div_splash .ab_about .tb_fields a { font-size: 14px; padding: 3px 11px; border-radius: 14px; background: #ffffff; border: 1px solid #dfe5ee; color: #4d6a8a; text-decoration: none; }
     #div_splash .ab_about .tb_fields a:hover { background: #eef4fb; color: #1f4f80; }
     #div_splash .ab_about .tb_fields a.active { background: rgb(77, 131, 231); border-color: rgb(77, 131, 231); color: #ffffff; }
@@ -1921,6 +2127,11 @@
     html.phone #hero_search_slot .autoComplete_wrapper > input { display: block; }     /* no gap of a text line under the field */
     /* the x that empties the field: in the middle of the field's height, with room around it for a finger (the
        element carries its place for the bar in its style attribute, hence !important) */
+    /* desktop start page: the x at the right end of the large field, a round button */
+    html:not(.phone) #hero_search_slot #btnm_clear { right: 12px !important; top: 50% !important; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%; line-height: 32px;
+        font-size: 15px !important; color: #9aa3b0 !important; text-align: center; transition: background 0.12s, color 0.12s; }
+    html:not(.phone) #hero_search_slot #btnm_clear:hover { background: #eef2f7; color: #4a5565 !important; }
+    html:not(.phone) #hero_search_slot .autoComplete_wrapper > input { padding-right: 3.4rem; }
     html.phone #btnm_clear { top: 50% !important; transform: translateY(-50%); line-height: 1; padding: 10px; right: 13px !important; }
     html.phone #hero_search_slot #btnm_clear { right: 8px !important; font-size: 18px !important; }
     html.phone #div_search_input .autoComplete_wrapper { vertical-align: top; }
@@ -2131,6 +2342,7 @@
         try { autoCompleteJS.close(); } catch (e) {}
         target.appendChild(box);
         document.body.classList.toggle("search_in_hero", on_start);
+        update_clear_button();                  // the x of the place the box is in now
         document.documentElement.classList.toggle("start_page", on_start);
         // without the bar the start page begins under the header
         splash.style.top = on_start ? Math.round(document.getElementById("div_top").getBoundingClientRect().bottom) + "px" : "";
@@ -2362,6 +2574,8 @@ function swap_pub_mobile() {
             <a class="splash_topic" href="/topic/RNA_Research_and_Splicing" data-topic="RNA Research and Splicing"><i class="fas fa-tags"></i>RNA Research and Splicing</a>
             <a class="splash_topic" href="/topic/Astronomy" data-topic="Astronomy"><i class="fas fa-tags"></i>Astronomy</a></span><!-- while topics match the typed text: how many, and the way to their list further down
             --><span id="tb_hint" class="hidden"></span></div>
+        <!-- all authors matching the text of the search box, when asked for with "Show all N authors" in the suggestions -->
+        <div id="ar_results" class="hidden" aria-live="polite"></div>
     </div>
 </div>
 <div class="ab_main">
@@ -2756,7 +2970,8 @@ function swap_pub_mobile() {
 
     // example topics on the start page: open the list in place (the link itself is the same address, for a new tab)
     document.getElementById("div_splash").addEventListener("click", function (e) {
-        const link = e.target.closest("a.splash_topic, a.tb_topic");
+        const row = e.target.closest("tr.tb_row");            // the table of matching topics: anywhere on a row
+        const link = e.target.closest("a.splash_topic, a.tb_topic") || (row && row.querySelector("a.tb_topic"));
         if (!link || e.metaKey || e.ctrlKey || e.shiftKey) return;
         e.preventDefault();
         topic_from = link.classList.contains("tb_topic") ? "browse" : "";
@@ -2815,15 +3030,26 @@ function swap_pub_mobile() {
         const close = '<a class="tb_close" href="#topics">close</a>';
         if (!tb_field) {
             if (!n) { box.classList.add("hidden"); box.innerHTML = ""; return; }     // nothing typed, a name, or the answer is on its way
-            const link = (term, i) => '<a class="tb_topic" href="' + esc(topic_url(term.name)) + '" data-i="' + i + '" data-topic="' + esc(term.name) + '" title="'
-                + esc(topic_kind_label(term) + ", " + format_count(term.n_pubs) + " publications") + '">' + esc(term.name) + '</a>';
-            const group = (title, kinds) => {
-                const links = found.terms.map((term, i) => kinds.indexOf(term.kind) >= 0 ? link(term, i) : "").filter(Boolean);
-                return links.length ? '<div class="tb_sub"><h3>' + title + '<span>' + links.length + '</span></h3><p class="tb_links">' + links.join("") + '</p></div>' : "";
-            };
+            // a table like the one of the matching authors (render_author_results): topics and subfields first, then
+            // the keywords, each group with the most publications first; a row opens the top authors of the term.
+            // A narrow window has room for the name and the publications: the kind stands under the name.
+            const narrow = document.body.classList.contains("mobile");
+            const most = Math.max(1, ...found.terms.map(term => term.n_pubs));
+            let rows = "";
+            found.terms.forEach((term, i) => {
+                const kind = topic_kind_label(term);
+                rows += '<tr class="ar_row tb_row"><td class="num ar_rank">' + (i + 1) + '</td>'
+                    + '<td><a class="tb_topic ar_author" href="' + esc(topic_url(term.name)) + '" data-i="' + i + '" data-topic="' + esc(term.name) + '">' + esc(term.name) + '</a>'
+                    + '<span class="ar_aff_small">' + esc(kind) + '</span></td>'
+                    + (narrow ? '' : '<td class="tb_kind" title="' + esc(kind) + '">' + esc(kind) + '</td>')
+                    + '<td class="num ar_pubs"><span class="topics_bar"><span style="width: ' + Math.max(2, Math.round(100 * term.n_pubs / most)) + '%"></span></span>' + format_count(term.n_pubs) + '</td>'
+                    + (narrow ? '' : '<td class="num">' + format_count(term.n_authors) + '</td>') + '</tr>';
+            });
             box.classList.remove("hidden");
             box.innerHTML = '<div class="tb_head"><span>' + tb_phrase(n) + " “" + esc(tb_text) + "”" + '</span>' + close + '</div>'
-                + group("Topics and subfields", ["topic", "subfield"]) + group("Keywords", ["keyword"])
+                + '<table><colgroup><col style="width: ' + (narrow ? 30 : 38) + 'px"><col>' + (narrow ? '' : '<col style="width: 32%">') + '<col style="width: ' + (narrow ? 96 : 150) + 'px">' + (narrow ? '' : '<col style="width: 92px">') + '</colgroup>'
+                + '<tr><th class="num">#</th><th>Topic or keyword</th>' + (narrow ? '' : '<th>Kind</th>') + '<th class="num">Publications</th>' + (narrow ? '' : '<th class="num">Authors</th>') + '</tr>'
+                + rows + '</table>'
                 + (n > found.terms.length ? '<div class="tb_more">Of the keywords, those with the most publications are listed: type another word into the search box to narrow the list.</div>' : '');
             return;
         }
@@ -2864,15 +3090,24 @@ function swap_pub_mobile() {
     }
 
     // the browser at the top of the visible part of the start page (the start page scrolls inside its own box)
+    // On a desktop the page slides until the search box stands at the top, with the list under it (as for the table
+    // of matching authors). On a phone, where the introduction lies between the box and the list, the list itself
+    // is brought to the top. A table of matching authors that is open under the box is closed: the visitor asked
+    // for the topics, and one list at a time stands under the box.
     function tb_show() {
         const section = document.getElementById("topics");
-        if (section && section.getBoundingClientRect().height > 0) section.scrollIntoView({ block: "start" });
+        if (!section || section.getBoundingClientRect().height === 0) return;
+        ar_hide();
+        const search = document.querySelector("#div_splash .ab_hero_search");
+        const with_search = search && search.getBoundingClientRect().height > 0 && !document.documentElement.classList.contains("phone");
+        (with_search ? search : section).scrollIntoView({ block: "start", behavior: "smooth" });
     }
 
     // the list follows the text of the search box while the start page is shown (a picked field stays until the text changes)
     function tb_sync() {
         const visible = !document.getElementById("div_splash").classList.contains("hidden");
         const text = visible ? document.querySelector("#autoComplete").value.trim() : "";
+        ar_sync(text);                   // the table of matching authors goes when the text is another one
         if (text === tb_seen) return;
         tb_seen = text;
         tb_text = text;

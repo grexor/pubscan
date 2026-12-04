@@ -65,6 +65,9 @@ MAX_KEYWORD_SEARCH = 200         # ... and keywords, those with the most publica
 TOPIC_SOURCES = ("chip", "panel", "browse", "search")   # where on the page a topic list was opened from (topic_authors, from=; for the search log)
 MAX_PAGE_COAUTHORS = max_nodes - 1   # co-authors listed in the page of an author as the server sends it: as many as the network shows
 SUGGEST_NAMES = 6                # name matches in the search box suggestions (none when a topic matches)
+MAX_SEARCH_RANKED = 3000         # name matches that author_search ranks by publications (of more, the first ones the index gives)
+MAX_SEARCH_AUTHORS = 100         # authors returned by author_search (the list of all authors matching the search box)
+SEARCH_TOPICS = 3                # main topics named for each of them
 SUGGEST_TOPICS = 3               # matching topics / keywords in the search box suggestions
 SUGGEST_TOPIC_AUTHORS = 5        # top authors shown under a topic in the suggestions when one topic matches ...
 SUGGEST_TOPIC_AUTHORS_EACH = 3   # ... and under each of them when several match
@@ -294,6 +297,7 @@ class TableClass():
         "get_author_publications": ("get_author_publications", True),
         "author_suggest": ("author_suggest", True),
         "suggest": ("suggest", True),
+        "author_search": ("author_search", True),
         "topic_suggest": ("topic_suggest", True),
         "topic_authors": ("topic_authors", True),
         "topic_index": ("topic_index", True),
@@ -768,17 +772,73 @@ class TableClass():
                     others = []
         return (best(direct) + best(others))[:20]
 
+    def count_names(self, query):
+        """Number of authors whose name, or another spelling of it, matches the FTS query of build_match_query."""
+        if not query:
+            return 0
+        try:
+            return int(get_conn_names().execute("SELECT count(*) FROM names WHERE names MATCH ?", (query,)).fetchone()[0])
+        except sqlite3.OperationalError:
+            return 0
+
+    def author_search(self):
+        """All authors matching the text of the search box, for the table of the start page ("Show all N authors"):
+        {"q", "n": authors matching, "ranked": how many of them were compared, "authors": [{"orcid", "name",
+        "label": "Name ORCID", "n": publications, "aff", "cc", "aff_year", "topics": [names of the main topics]}, ...]}.
+        An author named exactly like the text comes first, then the authors with the most publications. Of more than
+        MAX_SEARCH_RANKED matches only that many are compared (the index gives them in no useful order): the page
+        says so and asks for more of the name."""
+        text = self.pars.get("q", "")[:MAX_SUGGEST_LENGTH]
+        query, tokens = build_match_query(text)
+        n = self.count_names(query)
+        names = []
+        if n:
+            try:
+                names = [row[0] for row in get_conn_names().execute("SELECT name FROM names WHERE names MATCH ? LIMIT ?", (query, MAX_SEARCH_RANKED))]
+            except sqlite3.OperationalError:
+                names = []
+        GRAPH.refresh_exclusions()
+        found = []                                   # (author id, "Name ORCID")
+        for name in names:
+            aid = GRAPH.lookup(name[-19:])
+            if aid is not None and aid not in GRAPH.hidden:
+                found.append((aid, name))
+        authors = []
+        if found:
+            ids = np.fromiter((aid for aid, _ in found), dtype=np.int64, count=len(found))
+            counts = (GRAPH.author_pubs_off[ids + 1] - GRAPH.author_pubs_off[ids]).tolist()
+            search = " ".join(tokens)
+            exact = [0 if " ".join(re.findall(r"[a-z0-9]+", unidecode(name[:-19]).lower())) == search else 1 for _, name in found]
+            for k in sorted(range(len(found)), key=lambda k: (exact[k], -counts[k], found[k][1]))[:MAX_SEARCH_AUTHORS]:
+                aid, name = found[k]
+                record = {"orcid": GRAPH.orcid(aid), "name": name[:-19].strip(), "label": name, "n": int(counts[k]), "topics": []}
+                affiliation = GRAPH.affiliation(aid)
+                if affiliation:
+                    record["aff"], record["cc"], record["aff_year"] = affiliation
+                if TOPICS is not None:
+                    for t in TOPICS.author_terms_of(aid)[0].tolist():      # strongest term first
+                        if TOPICS.terms[t]["kind"] == "topic":
+                            record["topics"].append(TOPICS.terms[t]["name"])
+                            if len(record["topics"]) == SEARCH_TOPICS:
+                                break
+                authors.append(record)
+        # from=auto: the page opened the table itself, when the search box was left with a text in it
+        self.logme(f"pubscan results: {clean_for_log(text)} ({n})" + (" from=auto" if self.pars.get("from", "") == "auto" else ""))
+        return [self.return_string(json.dumps({"q": text, "n": n, "ranked": len(found), "authors": authors}, separators=(",", ":")))]
+
     def suggest(self):
         """Autocomplete of the search box: the best matching topics / keywords (at most SUGGEST_TOPICS), each with
         the authors publishing most on it, or, when no topic matches, the author names matching the typed text
         (name matches are not mixed into a list of topics): {"authors": ["Name ORCID", ...],
         "topics": [term with "authors": [{"orcid", "name", "n", "year"}, ...], ...], "topic": the first of them or
-        null, "topic_authors": its authors} (no topics when the topic table is absent)."""
+        null, "topic_authors": its authors, "n_authors": all authors whose name matches (the page offers their
+        list, action author_search)} (no topics when the topic table is absent)."""
         text = self.pars.get("q", "")[:MAX_SUGGEST_LENGTH]
         if GRAPH is not None:
             GRAPH.refresh_exclusions()
         query, tokens = build_match_query(text)
         authors = self.author_suggestions(query, " ".join(tokens))[:SUGGEST_NAMES]
+        n_authors = self.count_names(query)
         topics, n_terms = [], 0
         if TOPICS is not None:
             n_terms, terms = TOPICS.search(text, limit=SUGGEST_TOPICS, max_tokens=MAX_SUGGEST_TOKENS)
@@ -791,7 +851,7 @@ class TableClass():
                                                   for a, c, y in zip(ids[:n].tolist(), counts[:n].tolist(), years[:n].tolist())]))
         first = {k: v for k, v in topics[0].items() if k != "authors"} if topics else None   # "topic", "topic_authors": the answer as it was with one topic
         return [self.return_string(json.dumps({"authors": authors, "topics": topics, "topic": first, "topic_authors": topics[0]["authors"] if topics else [],
-                                               "n_terms": n_terms}))]     # all terms matching the text (the list shows the first of them)
+                                               "n_terms": n_terms, "n_authors": n_authors}))]     # all terms matching the text (the list shows the first of them)
 
     # ---- topic search: OpenAlex topics / subfields / keywords -> authors (openalex/db_topics.py)
 

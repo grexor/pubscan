@@ -23,3 +23,8 @@ W2785559034	0000-0003-4592-0487	0000-0002-8965-0848	Asparagine bioavailability g
 W4245969149	0000-0003-4592-0487	0000-0002-8965-0848	Asparagine bioavailability, erratum (the second entry of the iD is Clive D'Santos)
 W1979486580	0000-0003-4592-0487	0000-0002-8965-0848	A model of breast cancer heterogeneity
 W4302444841	0000-0003-4592-0487	0000-0002-8965-0848	A model of breast cancer heterogeneity, second record
+
+# Stéphane Pelletier (France, 0000-0001-6161-0118) and Stephane Pelletier (Indiana University, 0000-0002-1127-0212):
+# one paper each stands under the iD of the other (reported 2026-12-04)
+W2793882059	0000-0002-1127-0212	0000-0001-6161-0118	Nuclear RNA surveillance complexes silence HIV-1 transcription (Montpellier)
+W4409467792	0000-0001-6161-0118	0000-0002-1127-0212	Whole proteome thermal shift assays, PERK (Indiana; OpenAlex has put it right since)

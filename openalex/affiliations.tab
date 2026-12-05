@@ -13,3 +13,7 @@
 # 2026-12-03: reported by the author. OpenAlex (data of 2026-11-22) had matched her works to "Atenisi Institute", TO;
 # the works name "Somatic Rising Institute", which is not in the ROR list OpenAlex matches against.
 0009-0003-9048-5821	Somatic Rising Institute	US
+#
+# 2026-12-04: reported by the author. OpenAlex (data of 2026-11-22) has "Agricultural Research Corporation", SD, on
+# his main author record; his works name Embrapa, the Brazilian Agricultural Research Corporation.
+0000-0002-7910-3680	Brazilian Agricultural Research Corporation	BR

@@ -12,6 +12,11 @@ scripts are going to show anyway:
   author   the panels of the page: publications, topics and co-authors, each with links to the pages of the
            co-authors and topics, so that the pages are connected by links that can be followed
 
+The text of the start page (what a co-authorship network is, how to read one, questions and answers) is part of the
+file, hidden while a network or a list is shown. It is sent with the start page only (slot start_text, empty for an
+author or a topic): the same text under every address would make all of them look like the start page to a search
+engine. The scripts fetch it when the start page is shown from such a page (load_start_text()).
+
 web/index.html marks the places with comments: <!-- ssr:NAME -->default<!-- /ssr:NAME -->. Whatever is put there is
 what the scripts of the page produce for the same data (the functions here mirror them, see the names given); the
 values are data (names from OpenAlex and ORCID) and are escaped.
@@ -237,6 +242,7 @@ def topic_slots(term, data, year=None):
         "title": heading("h1", term["name"], "top authors"),
         "h1_start": '<div class="ab_h1">Scientific co-authorship networks, explored interactively</div>',
         "splash_open": '<div id="div_splash" class="splash_div hidden">',
+        "start_text": "",
         "topics_open": '<div id="div_topics" class="topics_view">',
         "topics_title": esc(term["name"]) + '<span class="topics_kind">' + esc(topic_kind_label(term)) + "</span>",
         "topics_summary": summary,
@@ -297,6 +303,7 @@ def author_slots(author):
         "title": heading("h1", name, "co-authorship network"),
         "h1_start": '<div class="ab_h1">Scientific co-authorship networks, explored interactively</div>',
         "splash_open": '<div id="div_splash" class="splash_div hidden">',
+        "start_text": "",
         "pub": publications,
         "author_topics": topics_html,
         "coauthors": coauthors_html,

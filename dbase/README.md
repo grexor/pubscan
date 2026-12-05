@@ -131,7 +131,9 @@ The search box is public, so the backend treats every parameter as hostile (see 
   only the page's own script sends, and crawlers are not counted. Keep the file when the data in `db/` is replaced
 * the search log is written by Python (no shell); the client address is the last `X-Forwarded-For` entry,
   which the host proxy appends (`RequestHeader unset X-Forwarded-For` in `apache/pubscan.org.ssl.conf` drops
-  client-sent values); it rotates at 20 MB and keeps the 20 last files (`search.log.1` is the newest of them)
+  client-sent values); it rotates at 20 MB and keeps the 20 last files (`search.log.1` is the newest of them);
+  lines of crawlers that name themselves carry `[crawler NAME]`, lines of browsers `[agent <User-Agent>]`, so a crawler
+  that poses as a browser can be found as many addresses with one and the same agent
 * input limits: author parameter 200 chars and must end with an ORCID iD, at most 300 publications per
   author in a network or a publication list, autocomplete 100 chars / 8 tokens with every FTS5 token quoted
 * at most 12 network builds run at the same time, 4 per client address; further requests get `503`, the page

@@ -66,7 +66,7 @@ TOPIC_SOURCES = ("chip", "panel", "browse", "search")   # where on the page a to
 MAX_PAGE_COAUTHORS = max_nodes - 1   # co-authors listed in the page of an author as the server sends it: as many as the network shows
 SUGGEST_NAMES = 6                # name matches in the search box suggestions (none when a topic matches)
 MAX_SEARCH_RANKED = 3000         # name matches that author_search ranks by publications (of more, the first ones the index gives)
-MAX_SEARCH_AUTHORS = 100         # authors returned by author_search (the list of all authors matching the search box)
+MAX_SEARCH_AUTHORS = 50          # authors returned by author_search (the list of all authors matching the search box)
 SEARCH_TOPICS = 3                # main topics named for each of them
 SUGGEST_TOPICS = 3               # matching topics / keywords in the search box suggestions
 SUGGEST_TOPIC_AUTHORS = 5        # top authors shown under a topic in the suggestions when one topic matches ...
@@ -324,6 +324,10 @@ class TableClass():
         via = re.sub(r"[^a-z0-9.-]", "", str(self.pars.get("via", "") or "").lower())[:60]
         if via:
             mark += f" [via {via}]"
+        # the User-Agent of a browser, "[agent Mozilla/5.0 ...]": a crawler that poses as a browser shows as many
+        # addresses with one and the same agent (crawlers that name themselves are marked above, without it)
+        if not crawler:
+            mark += f" [agent {re.sub(r'[^ -Z^-~]', '', self.environ.get('HTTP_USER_AGENT', ''))[:200]}]"
         search_log.info(f"{datetime.datetime.now()} [{self.ip}]{mark}: {clean_for_log(message)}")
 
     def __init__(self, environ, start_response):
@@ -702,6 +706,8 @@ class TableClass():
                         "orcid": GRAPH.orcid(aid), "name": name, "affiliation": affiliation, "n_shown": len(shown), "publications": GRAPH.records(shown),
                         "coauthors": [{"orcid": GRAPH.orcid(c), "name": GRAPH.name(c), "n": shared, "weight": weight, "affiliation": GRAPH.affiliation(c)} for c, shared, weight in coauthors],
                         "n_coauthors": n_coauthors, "topics": topics, "n_topics": n_topics})
+        if path != "" and slots is None:   # another address (a topic list "active since", an address that names nobody): without the text of the start page as well
+            slots = {"start_text": ""}
         if TOPICS is not None:   # the topic browser of the start page (it is part of every page: the start page is shown when the search field is emptied)
             slots = dict(slots or {}, **pages_module.topic_browser_slots(topic_index()[0]))
         text = pages_module.with_head(template.render(slots), head, index=head is not None)

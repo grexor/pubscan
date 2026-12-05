@@ -147,9 +147,10 @@
             </div>
             
             <div class="header_tagline">
-                <div style="color: aliceblue; font-size: 15px; padding-left: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                <!-- a link to the start page on every page: the pages of authors and topics name it with these words -->
+                <a href="https://pubscan.org/" title="pubScan: start page" style="display: block; text-decoration: none; color: aliceblue; font-size: 15px; padding-left: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
                     <span class="tagline_long">Explore co-authorship networks and research topics</span><span class="tagline_short">Co-authorship networks<br>and research topics</span>
-                </div>
+                </a>
             </div>
             
             <!-- what is on the page: the author of the network or the topic of the list; as the server sends the page of an author or a topic, this is its <h1> -->
@@ -548,9 +549,22 @@
         }
 
 
+        // The text of the start page (#ab_more) is not part of the page of an author or a topic as the server sends
+        // it. When the start page is shown from such a page, it is taken from the start page itself.
+        let start_text_loading = null;
+        function load_start_text() {
+            const more = document.getElementById("ab_more");
+            if (!more || more.children.length || start_text_loading) return;
+            start_text_loading = fetch("/").then(r => r.text()).then(text => {
+                const from = new DOMParser().parseFromString(text, "text/html").getElementById("ab_more");
+                if (from && !more.children.length) more.innerHTML = from.innerHTML;
+            }).catch(() => {}).then(() => { start_text_loading = null; });
+        }
+
         function show_splash() {
             if (isMobile())
                 return;
+            load_start_text();
             document.getElementById("div_splash").classList.remove("hidden");
             if (typeof place_search_box === "function") place_search_box();   // at once: what follows measures the page
         }
@@ -1480,7 +1494,7 @@
                 item.innerHTML = '<i class="fas fa-list"></i>' + (rec.n === 1 ? '1 topic or keyword' : 'All ' + format_count(rec.n) + ' topics and keywords') + ' matching “' + esc(rec.label) + '”';
             } else if (rec.type === "all_authors") {
                 item.classList.add("ac_all_topics", "ac_all_authors");
-                item.innerHTML = '<i class="fas fa-users"></i>' + (rec.n === 1 ? 'Show the author' : 'Show all ' + format_count(rec.n) + ' authors') + ' matching “' + esc(rec.label) + '”';
+                item.innerHTML = '<i class="fas fa-users"></i>' + (rec.n === 1 ? 'Show the author' : rec.n > 50 ? 'Show the top 50 of ' + format_count(rec.n) + ' authors' : 'Show all ' + format_count(rec.n) + ' authors') + ' matching “' + esc(rec.label) + '”';
             } else if (rec.type === "topic_author") {
                 item.classList.add("ac_topic_author");
                 // on phones the name and the number of publications; the ORCID iD is left out there (a name is always shown with it elsewhere)
@@ -1631,7 +1645,39 @@
     }
 
     function ar_sync(text) {             // (text of the search box while the start page is shown, else "")
-        if (ar_text !== null && text !== ar_text.trim()) ar_hide();
+        if (ar_text !== null && text !== ar_text.trim()) ar_leave();
+    }
+
+    // The table is an entry of the browser history, with an address of its own (/?authors=<text>): Back from the
+    // network of a listed author leads to the table again, and the address opens it. ar_history() makes the entry
+    // when a table is drawn. ar_leave() closes a table on the start page (its "close", another text in the box, the
+    // list of all topics): the start page without it is the next entry, so Back shows the table again. A table that
+    // goes because a network or a topic list opens is only hidden (ar_hide): that view makes its own entry.
+    function ar_url(text) {
+        return "/?authors=" + encodeURIComponent(text);
+    }
+
+    function ar_history(text) {
+        try {
+            if (history.state && history.state.authors === text) return;
+            window.history.pushState({"authors": text}, '', ar_url(text));
+        } catch (e) {}
+    }
+
+    function ar_leave() {
+        ar_hide();
+        try {
+            if (history.state && history.state.authors && !document.getElementById("div_splash").classList.contains("hidden"))
+                window.history.pushState(null, '', "/");
+        } catch (e) {}
+    }
+
+    // the table of a history entry or of the address /?authors=<text>: the text is put into the search box, no new entry
+    function ar_restore(text) {
+        document.querySelector("#autoComplete").value = text;
+        update_clear_button();
+        show_author_results(text, false, true);
+        if (typeof tb_sync === "function") setTimeout(tb_sync, 0);
     }
 
     function ar_head(html) {
@@ -1640,7 +1686,8 @@
 
     // auto: opened by the page itself when the search box is left with a text in it (see the blur listener below).
     // Then nothing is shown before the answer, nothing when no author matches, and the page is not scrolled.
-    function show_author_results(text, auto) {
+    // restored: the table of an entry of the browser history (ar_restore), which is not entered a second time.
+    function show_author_results(text, auto, restored) {
         const box = document.getElementById("ar_results");
         ar_text = text;
         try { if (ar_abort) ar_abort.abort(); } catch (e) {}
@@ -1654,6 +1701,7 @@
             if (auto && !(data && data.authors && data.authors.length)) return;      // a topic, or nothing: no table
             box.classList.remove("hidden");
             render_author_results(text, data, auto);
+            if (!restored && data && data.authors && data.authors.length) ar_history(text);
         }).catch(error => {
             if (!auto && error.name !== "AbortError" && ar_text === text) box.innerHTML = ar_head("Could not load the authors.");
         });
@@ -1713,7 +1761,7 @@
 
     document.addEventListener("click", function (e) {      // (the table stands further down the page than this script)
         if (!(e.target instanceof Element) || !e.target.closest("#ar_results")) return;
-        if (e.target.closest("a.ar_close")) { e.preventDefault(); ar_hide(); return; }
+        if (e.target.closest("a.ar_close")) { e.preventDefault(); ar_leave(); return; }
         const row = e.target.closest("tr.ar_row");            // anywhere on the row opens the network
         if (!row) return;
         if (!plain_click(e) && e.target.closest("a.ar_author")) return;   // the page of the author in a new tab
@@ -2337,6 +2385,7 @@
         if (!box || !splash || !slot) return;
         if (!search_home) search_home = box.parentNode;
         const on_start = !splash.classList.contains("hidden");
+        if (on_start) load_start_text();        // (the page of an author or a topic comes without the text of the start page)
         const target = on_start ? slot : search_home;
         if (box.parentNode === target) return;
         try { autoCompleteJS.close(); } catch (e) {}
@@ -2484,6 +2533,22 @@
             } catch (e) {
             }
             get_author_network(center.replace(/_/g, " "));
+            return;
+        }
+        // the start page with the table of the authors matching a text: /?authors=<text>
+        const authors_text = (new URLSearchParams(window.location.search).get("authors") || "").trim().slice(0, 100);
+        if (authors_text.length >= 2) {
+            window.history.replaceState({"authors": authors_text}, '', window.location.pathname + window.location.search);
+            ar_restore(authors_text);
+            return;
+        }
+        // the start page with a list of topics: /?topics=<text> (all matching the text), /?field=<name> (those of a field)
+        const topics_text = (new URLSearchParams(window.location.search).get("topics") || "").trim().slice(0, 100);
+        const topics_field = (new URLSearchParams(window.location.search).get("field") || "").trim().slice(0, 100);
+        if (!centerRaw && (topics_field || topics_text.length >= 2)) {
+            const state = topics_field ? {"field": topics_field} : {"topics": topics_text};
+            window.history.replaceState(state, '', window.location.pathname + window.location.search);
+            tb_restore(state);
         }
     });
 
@@ -2586,6 +2651,10 @@ function swap_pub_mobile() {
     <div id="tb_results" class="hidden" aria-live="polite"></div>
     <div id="tb_fields" class="tb_fields"><!-- ssr:topic_fields --><!-- /ssr:topic_fields --></div>
 </div>
+<!-- The text of the start page. The server sends it with the start page only: the page of an author or a topic comes
+     without it (it is the same text under every address otherwise), and load_start_text() fetches it when the start
+     page is shown from there. -->
+<div id="ab_more"><!-- ssr:start_text -->
 <div class="ab_section">
     <div class="ab_stats">
         <div class="ab_stat"><b>132 M</b><span>publications</span></div>
@@ -2653,6 +2722,7 @@ function swap_pub_mobile() {
     <p>Type a name or an ORCID iD into the search box at the top and the network appears.</p>
     <a class="ab_button" href="javascript:void(0)" onclick="document.querySelector('#autoComplete').focus(); return false;"><i class="fas fa-search"></i>Search a name or a topic</a><a class="ab_button ab_light splash_topic" href="/topic/RNA_Research_and_Splicing" data-topic="RNA Research and Splicing"><i class="fas fa-tags"></i>Example topic: RNA Research and Splicing</a>
 </div>
+<!-- /ssr:start_text --></div>
 </div>
 <div class="splash_foot ab_foot">
     Love it? <a id="btn_share2" href='javascript:url_to_clip()'>Share pubScan</a> with fellow scientists, and have a look at the
@@ -2854,6 +2924,7 @@ function swap_pub_mobile() {
         update_clear_button();
         document.getElementById("div_graph_title").innerHTML = "";
         set_page_head(null, null, "/");
+        load_start_text();
         document.getElementById("div_splash").classList.remove("hidden");
         place_search_box();
     }
@@ -2974,6 +3045,7 @@ function swap_pub_mobile() {
         const link = e.target.closest("a.splash_topic, a.tb_topic") || (row && row.querySelector("a.tb_topic"));
         if (!link || e.metaKey || e.ctrlKey || e.shiftKey) return;
         e.preventDefault();
+        if (link.closest("#tb_results")) tb_history();        // Back from the topic leads to the list it was picked from
         topic_from = link.classList.contains("tb_topic") ? "browse" : "";
         const term = link.hasAttribute("data-i") && tb_found ? tb_found.terms[Number(link.getAttribute("data-i"))] : null;
         if (term && term.name === link.getAttribute("data-topic")) {
@@ -3089,6 +3161,57 @@ function swap_pub_mobile() {
         tb_render();
     }
 
+    // The list is an entry of the browser history with an address of its own, like the table of matching authors
+    // (ar_history): /?topics=<text> for the topics and keywords matching a text, /?field=<name> for the topics of a
+    // field. The entry is made when the list is asked for (tb_show) and when a topic is opened from it, not while
+    // the list follows the typing: Back from the authors of a topic leads to the list again. When the list of the
+    // entry is closed or becomes another one on the start page, the start page is the next entry (tb_left).
+    function tb_state() {
+        if (tb_field) return { "field": tb_field };
+        return tb_words(tb_text).length ? { "topics": tb_text } : null;
+    }
+
+    function tb_same(state) {            // is the list of this history entry the one shown?
+        const now = tb_state();
+        return !!state && !!now && (state.field || "") === (now.field || "") && (state.topics || "") === (now.topics || "");
+    }
+
+    function tb_history() {
+        const state = tb_state();
+        try {
+            if (!state || tb_same(history.state)) return;
+            window.history.pushState(state, '', state.field ? "/?field=" + encodeURIComponent(state.field) : "/?topics=" + encodeURIComponent(state.topics));
+        } catch (e) {}
+    }
+
+    function tb_left() {
+        try {
+            if (history.state && (history.state.topics || history.state.field) && !tb_same(history.state)
+                && !document.getElementById("div_splash").classList.contains("hidden")) window.history.pushState(null, '', "/");
+        } catch (e) {}
+    }
+
+    // the list of a history entry or of its address: no new entry
+    function tb_restore(state) {
+        const text = state.field ? "" : String(state.topics || "");
+        ar_hide();
+        document.querySelector("#autoComplete").value = text;
+        update_clear_button();
+        tb_seen = text;
+        tb_text = text;
+        tb_field = state.field || "";
+        tb_search(text);
+        tb_update();
+        tb_scroll();
+    }
+
+    // Back to the start page as it is without a list (the text stays in the search box)
+    function tb_close() {
+        tb_text = "";
+        tb_field = "";
+        tb_render();
+    }
+
     // the browser at the top of the visible part of the start page (the start page scrolls inside its own box)
     // On a desktop the page slides until the search box stands at the top, with the list under it (as for the table
     // of matching authors). On a phone, where the introduction lies between the box and the list, the list itself
@@ -3098,6 +3221,13 @@ function swap_pub_mobile() {
         const section = document.getElementById("topics");
         if (!section || section.getBoundingClientRect().height === 0) return;
         ar_hide();
+        tb_history();
+        tb_scroll();
+    }
+
+    function tb_scroll() {
+        const section = document.getElementById("topics");
+        if (!section || section.getBoundingClientRect().height === 0) return;
         const search = document.querySelector("#div_splash .ab_hero_search");
         const with_search = search && search.getBoundingClientRect().height > 0 && !document.documentElement.classList.contains("phone");
         (with_search ? search : section).scrollIntoView({ block: "start", behavior: "smooth" });
@@ -3114,6 +3244,7 @@ function swap_pub_mobile() {
         if (tb_words(text).length) tb_field = "";
         tb_search(text);
         tb_update();
+        tb_left();
     }
     for (const event of ["input", "keyup", "change", "blur"])     // (Escape empties the field without an input event)
         document.querySelector("#autoComplete").addEventListener(event, function () { setTimeout(tb_sync, 0); });
@@ -3131,6 +3262,7 @@ function swap_pub_mobile() {
         tb_field = field && field.getAttribute("data-field") !== tb_field ? field.getAttribute("data-field") : "";
         tb_update();
         if (field && tb_field) tb_show();
+        else tb_left();
     });
     // the address /topics (the former page of all topics) leads here: /#topics
     if (location.hash === "#topics") {
@@ -3149,7 +3281,24 @@ function swap_pub_mobile() {
         open_topic_by_name(event.state.topic, event.state.since);
         return;
     }
+    if (event.state && event.state.authors) {         // the table of the authors matching a text, on the start page
+        // (from a network or a topic list the page is loaded again: its address opens the table)
+        if (document.getElementById("div_splash").classList.contains("hidden")) window.location.reload();
+        else ar_restore(event.state.authors);
+        return;
+    }
+    if (event.state && (event.state.topics || event.state.field)) {   // a list of topics on the start page
+        if (document.getElementById("div_splash").classList.contains("hidden")) {
+            if (globalThis.my_network) { window.location.reload(); return; }     // (as for the table of authors)
+            hide_topics();                                                       // from the authors of a topic, no network drawn yet
+            back_to_start_if_empty();
+        }
+        tb_restore(event.state);
+        return;
+    }
     if (!event.state || !event.state.search) {
+        ar_hide();
+        tb_close();
         if (!document.getElementById("div_topics").classList.contains("hidden")) {   // Back from a topic list to the start address
             hide_topics();
             back_to_start_if_empty();

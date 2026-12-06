@@ -17,6 +17,9 @@ ORCID iD whose owner claims none of them. openalex/hidden_authors.tab names such
 if the author had no publications (no network, not a co-author of anybody), and the server leaves the author out
 of the name suggestions and the topic lists (Graph.hidden, Graph.hidden_orcids). Read again like the exclusions.
 
+Names put right by hand. openalex/names.tab gives single ORCID iDs the name to show, where the name built from the
+ORCID record and OpenAlex is wrong; Graph.name() answers with it, and Graph.label() puts it into a "Name ORCID"
+text of the name index. Read again like the exclusions; openalex/db_graph.py writes the names into the next build.
 Affiliations. openalex/db_affiliations.py adds the main affiliation of every author to the folder (the institution
 on the author's most recent works in OpenAlex). The files are optional: without them, or when they were built for
 another set of authors, Graph.affiliation() answers None.
@@ -27,12 +30,31 @@ import threading
 import time
 import zlib
 import numpy as np
+from unidecode import unidecode
 
 # next to the pipeline that also reads it: <repository>/openalex/exclusions.tab
 EXCLUSIONS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "openalex", "exclusions.tab")
 HIDDEN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "openalex", "hidden_authors.tab")
 
 
+NAMES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "openalex", "names.tab")
+def read_names(path):
+    """[(ORCID iD in upper case, name), ...] of the names file: ORCID iD (with or without the orcid.org address), a
+    tab, the name to show; # starts a comment. Names are kept in ASCII, like the names of the graph."""
+    names = []
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                cells = line.split("#")[0].rstrip("\n").split("\t")
+                if len(cells) < 2:
+                    continue
+                orcid = cells[0].strip().rsplit("/", 1)[-1].upper()
+                name = " ".join(unidecode(cells[1]).split())
+                if len(orcid) == 19 and name and len(name) <= 100:
+                    names.append((orcid, name))
+    except OSError:
+        pass
+    return names
 def read_hidden(path):
     """ORCID iDs (upper case) of the hidden authors file: one per line, with or without the orcid.org address,
     anything after it is a note; # starts a comment."""
@@ -75,10 +97,13 @@ class Graph:
 
     AFFILIATION_FILES = ("institutions_blob", "institutions_off", "author_institution", "author_institution_year")   # optional
 
-    def __init__(self, folder, exclusions=EXCLUSIONS, hidden=HIDDEN):
+    def __init__(self, folder, exclusions=EXCLUSIONS, hidden=HIDDEN, names=NAMES):
         self.folder = folder
         self.exclusions_path = exclusions
         self.hidden_path = hidden
+        self.names_path = names
+        self.renamed = {}               # author id -> name put right by hand (openalex/names.tab)
+        self.renamed_labels = {}        # ORCID iD in upper case -> "Name ORCID" with that name
         self.hidden = frozenset()       # author ids of the hidden authors
         self.hidden_orcids = frozenset()    # their ORCID iDs, upper case
         self.excluded_pubs = {}         # author id -> publications that do not count for the author (int32 array)
@@ -105,7 +130,7 @@ class Graph:
 
     # ---- exclusions
     def refresh_exclusions(self, every=10.0):
-        """Read the exclusion file and the hidden authors file again if one has changed. Called with every request;
+        """Read the exclusion file, the hidden authors file and the names file again if one has changed. Called with every request;
         looks at the files at most once in `every` seconds, and only one thread at a time does the reading."""
         now = time.monotonic()
         if now - self._exclusions_looked < every or not self._exclusions_lock.acquire(blocking=False):
@@ -113,7 +138,7 @@ class Graph:
         try:
             self._exclusions_looked = now
             seen = []
-            for path in (self.exclusions_path, self.hidden_path):
+            for path in (self.exclusions_path, self.hidden_path, self.names_path):
                 try:
                     st = os.stat(path)
                     seen.append((st.st_mtime_ns, st.st_size))
@@ -142,7 +167,14 @@ class Graph:
                         pubs.setdefault(a, set()).add(p)
                         authors.setdefault(p, set()).add(a)
                         found.append((work, orcid))
+            renamed, labels = {}, {}
+            for orcid, name in (read_names(self.names_path) if seen[2] else []):
+                a = self.lookup(orcid)
+                if a is not None:
+                    renamed[a] = name
+                    labels[self.orcid(a).upper()] = f"{name} {self.orcid(a)}"
             # whole dictionaries are put in place at once: a request sees the old or the new ones
+            self.renamed, self.renamed_labels = renamed, labels
             self.excluded_pubs = {a: np.array(sorted(s), dtype=np.int32) for a, s in pubs.items()}
             self.excluded_authors = {p: np.array(sorted(s), dtype=np.int32) for p, s in authors.items()}
             self.exclusions = found
@@ -173,8 +205,13 @@ class Graph:
         return self.orcids[i].decode("utf-8")
 
     def name(self, i):
+        if self.renamed and i in self.renamed:
+            return self.renamed[i]
         return self.names_blob[self.names_off[i]:self.names_off[i + 1]].tobytes().decode("utf-8", "replace")
 
+    def label(self, label):
+        """A "Name ORCID" text of the name index, with the name put right by hand when there is one for the ORCID iD."""
+        return self.renamed_labels.get(label[-19:].upper(), label) if self.renamed_labels else label
     def affiliation(self, i):
         """Main affiliation of author i: (institution name, two-letter country code or "", newest year in which a
         work of the author named it or None), or None when none is known."""
@@ -231,8 +268,8 @@ class Graph:
         return out
 
 
-def load(folder, exclusions=EXCLUSIONS, hidden=HIDDEN):
+def load(folder, exclusions=EXCLUSIONS, hidden=HIDDEN, names=NAMES):
     """Graph for the folder, or None when the files are not there."""
     if not folder or not os.path.isfile(os.path.join(folder, "meta.json")):
         return None
-    return Graph(folder, exclusions, hidden)
+    return Graph(folder, exclusions, hidden, names)

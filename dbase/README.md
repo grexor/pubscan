@@ -80,6 +80,15 @@ the exclusions and from then on shows no network, no co-author node, no name sug
 that ORCID iD; `openalex/db_graph.py` leaves the author out of the next build (until then the publication counts
 of a topic still include the author's papers).
 
+### Putting a name right
+
+pubScan shows the name of the ORCID record and puts in the middle names OpenAlex has between the same first and
+last name. Where that name is wrong (a middle name OpenAlex has by mistake), add a line to `openalex/names.tab`:
+the ORCID iD, a tab, the name to show. The server reads the file like the exclusions: the network, the pages and
+the suggestions show the name within seconds, and an address with the old name still opens the author.
+`openalex/db_graph.py` writes the name into the next build (until then the search box still finds the author by
+the words of the old name as well).
+
 ### Giving papers back to their author
 
 OpenAlex sometimes puts the ORCID iD of one person on the author record of another. pubScan identifies an author
@@ -134,6 +143,8 @@ The search box is public, so the backend treats every parameter as hostile (see 
   client-sent values); it rotates at 20 MB and keeps the 20 last files (`search.log.1` is the newest of them);
   lines of crawlers that name themselves carry `[crawler NAME]`, lines of browsers `[agent <User-Agent>]`, so a crawler
   that poses as a browser can be found as many addresses with one and the same agent
+* a click on a donation link of the page is a line `pubscan donate: <place>` in the search log (`banner`, `footer`,
+  `about`, `end`; action `donate_click`, sent by the page's script): `grep -a "pubscan donate" logs/search.log*`
 * input limits: author parameter 200 chars and must end with an ORCID iD, at most 300 publications per
   author in a network or a publication list, autocomplete 100 chars / 8 tokens with every FTS5 token quoted
 * at most 12 network builds run at the same time, 4 per client address; further requests get `503`, the page

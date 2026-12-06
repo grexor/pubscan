@@ -62,6 +62,7 @@ MAX_TOPIC_AUTHORS = 100          # authors returned for one topic (topic_authors
 MAX_AUTHOR_TOPICS = 100          # terms returned for one author (author_topics)
 MAX_TOPIC_SEARCH = 300           # topics and subfields returned for a text (topic_search: the list of all matching terms of the start page) ...
 MAX_KEYWORD_SEARCH = 200         # ... and keywords, those with the most publications
+DONATE_PLACES = ("banner", "footer", "about", "end")   # where on the page a donation link was clicked (donate_click, place=; for the search log)
 TOPIC_SOURCES = ("chip", "panel", "browse", "search")   # where on the page a topic list was opened from (topic_authors, from=; for the search log)
 MAX_PAGE_COAUTHORS = max_nodes - 1   # co-authors listed in the page of an author as the server sends it: as many as the network shows
 SUGGEST_NAMES = 6                # name matches in the search box suggestions (none when a topic matches)
@@ -306,6 +307,7 @@ class TableClass():
         "get_likes": ("get_likes", True),
         "like": ("like", True),
         "unlike": ("like", True),
+        "donate_click": ("donate_click", True),
         "page": ("page", "html"),
     }
 
@@ -371,7 +373,7 @@ class TableClass():
         headers = [('Content-type', content_type), ('X-Content-Type-Options', 'nosniff')]
         if is_json == "html":
             headers.append(('Cache-Control', 'no-cache'))   # as for the static page: browsers ask before reusing a copy
-        if action in ("get_likes", "like", "unlike"):
+        if action in ("get_likes", "like", "unlike", "donate_click"):
             headers.append(('Cache-Control', 'no-store'))
 
         if method == "HEAD": # headers only, no work
@@ -405,6 +407,14 @@ class TableClass():
         """The random id the page made for this browser (32 hex characters), or "" when none or another value is sent."""
         value = str(self.pars.get("b", "") or "")
         return value if re.fullmatch(r"[0-9a-f]{32}", value) else ""
+
+    def donate_click(self):
+        """A click on a donation link of the page (the banner of the start page, the footer, the About text, the end
+        of the start page): written to the search log as "pubscan donate: <place>", nothing else is kept. The page
+        sends it when the link is clicked; the link itself leads to the payment page of Stripe."""
+        place = self.pars.get("place", "")
+        self.logme("pubscan donate: " + (place if place in DONATE_PLACES else "other"))
+        return [self.return_string('{"ok": true}\n')]
 
     def get_likes(self):
         """Number of likes of the site, and whether this browser has given one."""
@@ -762,7 +772,7 @@ class TableClass():
         direct, others = [], []
         hidden = GRAPH.hidden_orcids if GRAPH is not None else ()   # openalex/hidden_authors.tab
         def shown_names(rows):
-            names = [row[0] for row in rows]
+            names = [GRAPH.label(row[0]) for row in rows] if GRAPH is not None else [row[0] for row in rows]   # names put right by hand (openalex/names.tab)
             return [name for name in names if name[-19:].upper() not in hidden] if hidden else names
         if query:
             try:
@@ -808,7 +818,7 @@ class TableClass():
         for name in names:
             aid = GRAPH.lookup(name[-19:])
             if aid is not None and aid not in GRAPH.hidden:
-                found.append((aid, name))
+                found.append((aid, GRAPH.label(name)))
         authors = []
         if found:
             ids = np.fromiter((aid for aid, _ in found), dtype=np.int64, count=len(found))

@@ -1,0 +1,14 @@
+# Names put right by hand: the name of an author as it is shown, in place of the one built from the ORCID record
+# and OpenAlex.
+#
+# pubScan shows the name of the ORCID record and puts in the middle names OpenAlex has between the same first and
+# last name (openalex/db_graph.py, shown_name). The middle name of OpenAlex can be wrong. A line here sets the name
+# of one ORCID iD. The server (pubscan/graph.py) reads this file again when it changes: the network, the pages and
+# the suggestions show the name within seconds; openalex/db_graph.py writes it into the next build.
+#
+# Cells are separated by a TAB (names have spaces); text after # is a remark:
+#   <ORCID iD> <TAB> <name>
+#
+# 2026-12-06: the ORCID record says "Miha Stajdohar"; the OpenAlex author record A5013965807 is named
+# "Miha Riley Štajdohar", so the name was shown with "Riley".
+0009-0008-2749-8298	Miha Stajdohar

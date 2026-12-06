@@ -32,6 +32,10 @@ Hidden authors. hidden_authors.tab (next to this script, or the file named by th
 lists ORCID iDs that are left out altogether: OpenAlex author records that mix the papers of several people
 under an ORCID iD whose owner claims none of them. The server hides them at once; here they do not enter the build.
 
+Names put right by hand. names.tab (next to this script, or the file named by the environment variable NAMES)
+gives single ORCID iDs the name to show, where the rule above produced a wrong one (a middle name OpenAlex has by
+mistake). The server shows such a name at once; here it is written into the build.
+
 Reassignments. reassignments.tab (read by reassign.py) lists OpenAlex author records that carry the ORCID iD of
 another person, and the works on which that iD stands for them: the record and those works are counted for the
 right iD. This is applied before the exclusions and the hidden authors, and only here, at build time.
@@ -107,6 +111,7 @@ PUBMED_ONLY = "--pubmed-only" in flags
 ORDER_BY_PMID = "--order-by-pmid" in flags
 works_path = args[0] if len(args) > 0 else "works.tab.gz"
 EXCLUSIONS = os.environ.get("EXCLUSIONS") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "exclusions.tab")
+NAMES = os.environ.get("NAMES") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "names.tab")   # names put right by hand
 HIDDEN = os.environ.get("HIDDEN") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "hidden_authors.tab")
 authors_path = args[1] if len(args) > 1 else "authors.tab.gz"
 out_dir = args[2] if len(args) > 2 else "graph"
@@ -384,6 +389,18 @@ if __name__ == "__main__":
         print(f"  {len(named_by_record):,} authors named by their ORCID record ({time.time() - t0:.0f}s)", flush=True)
     else:
         print(f"  the authors keep the names of OpenAlex ({'--openalex-names' if os.path.exists(orcid_path) else orcid_path + ' not found'})", flush=True)
+
+    # names put right by hand (names.tab: ORCID iD, tab, name; the server reads the same file, pubscan/graph.py)
+    n_by_hand = 0
+    if os.path.exists(NAMES):
+        with open(NAMES, encoding="utf-8") as f:
+            for line in f:
+                cells = line.split("#")[0].rstrip("\n").split("\t")
+                orcid = cells[0].strip().rsplit("/", 1)[-1].upper().encode() if len(cells) > 1 else b""
+                if orcid in name_of and " ".join(cells[1].split()):
+                    name_of[orcid] = " ".join(cells[1].split())
+                    n_by_hand += 1
+    print(f"  {n_by_hand:,} names put right by hand ({NAMES})", flush=True)
 
     name_of = {o: a for o, a in ((o, to_ascii(without_titles(n))) for o, n in name_of.items()) if a}   # an author needs a name in ASCII
     all_orcids = sorted(name_of)

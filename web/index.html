@@ -1098,6 +1098,31 @@
             document.getElementById("like_count").textContent = state.likes > 0 ? state.likes.toLocaleString("en-US") : "";
             button.title = liked ? "You like pubScan. Thank you! (click again to take it back)" : "Like pubScan";
         }
+        // the donation banner of the start page: goal and amount collected from web/support.json
+        function show_support(state) {
+            const goal = Number(state.goal), collected = Math.max(0, Number(state.collected) || 0);
+            if (!document.getElementById("ab_donate") || !(goal > 0)) return;
+            const money = value => new Intl.NumberFormat("en-US", {style: "currency", currency: state.currency || "USD", maximumFractionDigits: 0}).format(value);
+            document.getElementById("donate_goal").textContent = document.getElementById("donate_goal_text").textContent = money(goal);
+            document.getElementById("donate_collected").textContent = money(collected);
+            document.getElementById("donate_bar_fill").style.width = Math.min(100, 100 * collected / goal) + "%";
+            const bar = document.getElementById("donate_bar");
+            bar.setAttribute("aria-valuemax", goal); bar.setAttribute("aria-valuenow", Math.min(collected, goal));
+            const day = /^\d{4}-\d{2}-\d{2}$/.test(state.updated || "") ? new Date(state.updated + "T12:00:00") : null;
+            document.getElementById("donate_updated").textContent = day ? " (as of " + day.toLocaleDateString("en-GB", {day: "numeric", month: "long", year: "numeric"}) + ")" : "";
+        }
+        // a click on a donation link (banner, footer, About text, end of the start page) is noted in the server's log
+        function note_donate_click(event) {
+            const link = event.target.closest ? event.target.closest('a[href^="https://buy.stripe.com/"]') : null;
+            if (!link || (event.type === "auxclick" && event.button !== 1)) return;
+            const place = link.closest("#ab_donate") ? "banner" : link.closest(".bottom_links") ? "footer" : link.closest(".splash_foot") ? "end" : "about";
+            fetch("/gw/index.py?action=donate_click&place=" + place, {keepalive: true}).catch(() => {});
+        }
+        document.addEventListener("click", note_donate_click);
+        document.addEventListener("auxclick", note_donate_click);      // opened with the middle button
+        function get_support() {
+            fetch("/support.json", {cache: "no-cache"}).then(r => r.json()).then(show_support).catch(() => {});
+        }
         function get_likes() {
             fetch("/gw/index.py?action=get_likes&b=" + like_id()).then(r => r.json()).then(show_likes).catch(() => {});
         }
@@ -2032,6 +2057,27 @@
     #div_splash .ab_about h3 { margin: 0 0 4px 0; font-size: 17px; font-weight: 600; color: #4d7aa8; }
     #div_splash .ab_about p { margin: 0 0 12px 0; }
     #div_splash .ab_about .ab_lead { font-size: 17px; max-width: 760px; }
+    /* the donation banner: what is asked for and what has been collected (web/support.json) */
+    #div_splash .ab_about .ab_donate { display: flex; align-items: center; gap: 22px; margin: 22px 0 0 0; padding: 16px 20px; background: #fffaf0; border: 1px solid #f0dfbd; border-radius: 12px; box-shadow: 0 1px 4px rgba(90, 70, 30, 0.06); }
+    #div_splash .ab_about .ab_donate_text { flex: 1 1 auto; min-width: 0; }
+    /* news of the project, under the donation banner */
+    #div_splash .ab_about .ab_news { display: flex; align-items: baseline; gap: 18px; margin: 14px 0 0 0; padding: 12px 20px; background: #f3f8ff; border: 1px solid #d6e4f7; border-radius: 12px; box-shadow: 0 1px 4px rgba(30, 60, 110, 0.05); }
+    #div_splash .ab_about .ab_news h2 { flex: 0 0 auto; margin: 0; padding: 0; font-size: 19px; color: #1d4e89; }
+    #div_splash .ab_about .ab_news h2 i { margin-right: 8px; color: #3b82d6; }
+    #div_splash .ab_about .ab_news ul { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; list-style: none; }
+    #div_splash .ab_about .ab_news li { display: flex; align-items: baseline; gap: 12px; margin: 0; padding: 2px 0; font-size: 15px; color: #2f3b4c; }
+    #div_splash .ab_about .ab_news_date { flex: 0 0 auto; font-size: 13px; font-weight: 600; color: #3b6fb0; white-space: nowrap; }
+    @media (max-width: 620px) { #div_splash .ab_about .ab_news { flex-direction: column; gap: 6px; padding: 12px 16px; } }
+    #div_splash .ab_about .ab_donate h2 { margin: 0 0 4px 0; padding: 0; font-size: 19px; color: #7a4b00; }
+    #div_splash .ab_about .ab_donate h2 i { margin-right: 8px; color: #e0a020; }
+    #div_splash .ab_about .ab_donate p { margin: 0 0 10px 0; font-size: 15px; color: #4a4030; }
+    #div_splash .ab_about .ab_donate_bar { height: 10px; border-radius: 5px; background: #f1e6cd; overflow: hidden; }
+    #div_splash .ab_about .ab_donate_bar span { display: block; height: 100%; width: 0; border-radius: 5px; background: #e0a020; transition: width 0.6s ease; }
+    #div_splash .ab_about .ab_donate_amount { margin-top: 6px; font-size: 14px; color: #6b5a3a; }
+    #div_splash .ab_about .ab_donate_amount b { color: #7a4b00; font-size: 16px; }
+    #div_splash .ab_about .ab_donate .ab_button { flex: 0 0 auto; margin: 0; background: #e0a020; border-color: #e0a020; color: #ffffff; white-space: nowrap; }
+    #div_splash .ab_about .ab_donate .ab_button:hover { background: #c98b10; border-color: #c98b10; color: #ffffff; }
+    @media (max-width: 620px) { #div_splash .ab_about .ab_donate { flex-direction: column; align-items: stretch; gap: 12px; padding: 14px 16px; } #div_splash .ab_about .ab_donate .ab_button { text-align: center; } }
     #div_splash .ab_about .ab_stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin: 6px 0 4px 0; }
     #div_splash .ab_about .ab_stat { background: #ffffff; border: 1px solid #e6e9ee; border-radius: 10px; padding: 14px 16px; box-shadow: 0 1px 4px rgba(40, 60, 90, 0.05); }
     #div_splash .ab_about .ab_stat b { display: block; font-size: 28px; font-weight: 600; color: #2f6096; line-height: 1.1; }
@@ -2498,6 +2544,7 @@
 
         get_update_date();
         get_likes();
+        get_support();
         update_network_controls(); // no network yet
 
         if (!isMobile()) { // year filter is desktop only
@@ -2644,6 +2691,24 @@ function swap_pub_mobile() {
     </div>
 </div>
 <div class="ab_main">
+<!-- The donation banner. Goal and amount collected are in web/support.json (changed by hand when a contribution
+     arrives); show_support() fills them in, the text below is what is shown until then. -->
+<div class="ab_donate" id="ab_donate">
+    <div class="ab_donate_text">
+        <h2><i class="fas fa-hand-holding-heart"></i>Please donate</h2>
+        <p>Find pubScan cool and useful? It is free and shows no advertising. Help us collect <span id="donate_goal_text">$1,000</span>: that keeps the server running for one year.</p>
+        <div class="ab_donate_bar" role="progressbar" aria-label="Donations collected" aria-valuemin="0" aria-valuemax="1000" aria-valuenow="0" id="donate_bar"><span id="donate_bar_fill"></span></div>
+        <div class="ab_donate_amount"><b id="donate_collected">$0</b> of <span id="donate_goal">$1,000</span> collected<span id="donate_updated"></span></div>
+    </div>
+    <a class="ab_button" href="https://buy.stripe.com/cNi6oI2ON1Sb1II0O0e3e01" target="_blank" rel="noopener"><i class="fas fa-heart"></i>Donate</a>
+</div>
+<!-- News: the newest entry first, one <li> each with the date and a sentence. -->
+<div class="ab_news" id="ab_news">
+    <h2><i class="fas fa-bullhorn"></i>News</h2>
+    <ul>
+        <li><span class="ab_news_date">6 Dec 2026</span><span>pubScan is reaching &gt;5K visitors per day from all across the world. We hope you find this resource useful and fun to explore. Hooray!</span></li>
+    </ul>
+</div>
 <div class="ab_section" id="topics">
     <h2>Browse research topics</h2>
     <p class="ab_lead">Every topic opens the list of the authors who publish most on it. Pick a field, or type into the search box above: the matching topics and keywords are listed here. <span class="tb_count"><!-- ssr:topic_count --><!-- /ssr:topic_count --></span></p>

@@ -29,7 +29,7 @@ The container runs on the time zone of the host: `run.sh` reads it and passes it
 
 Startup sequence inside the container (see the `CMD` in the Dockerfile): create the venv if missing, install
 `requirements.txt`, install `../pubscan` in editable mode, start a background `cat` of `db/*.db`, `db/graph/*.npy`
-and `db/topics/*.npy` to warm the OS page cache (a few minutes for 33 GB on this host), then start Apache in the foreground.
+and `db/topics/*.npy` to warm the OS page cache (a few minutes for 27 GB on this host), then start Apache in the foreground.
 
 ## Check that it works
 
@@ -51,7 +51,7 @@ The server reads three things from `db/`, all built by `openalex/update.sh` (int
 | Path | Size | Content | Built by |
 |---|---|---|---|
 | `db/graph/` | 12.4 GB | authors, who wrote what, years, ids and the compressed titles (memory-mapped arrays) | `openalex/db_graph.py`; the main affiliation of every author (four small files, 62 MB) is added by `openalex/db_affiliations.py` |
-| `db/topics/` | 18.0 GB | publications per author and topic, in both directions (memory-mapped arrays); the direction "authors of a topic" does not count preprints | `openalex/db_topics.py` |
+| `db/topics/` | 11.3 GB | publications per author and topic, in both directions (memory-mapped arrays, packed to 5 bytes a pair); the direction "authors of a topic" does not count preprints | `openalex/db_topics.py` (packs with `openalex/db_topics_pack.py` as its last step) |
 | `db/names.db` | 1.8 GB | SQLite FTS5 index of the author names for the search box | `openalex/db_names.py` |
 
 There is no database of publications any more: networks and publication lists come from the arrays in `db/graph/`.

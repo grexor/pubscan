@@ -3,6 +3,11 @@
 The per-term author lists are memory-mapped numpy arrays (shared between processes, paged in on first
 use); the term vocabulary (a few MB of JSON) is held in memory with a word-prefix index for the
 autocomplete. Author ids are positions in the graph's ORCID table, so names come from graph.py.
+
+Two formats of the arrays are read (meta.json, "format"): 2 as db_topics.py writes them (int32 ids, uint16
+counts, int16 years: 8 bytes a pair) and 3 as openalex/db_topics_pack.py packs them (5 bytes a pair: ids in 3
+bytes, counts and years in one byte each, see there). The methods answer with plain ids (int32), counts (int32)
+and years (int16, 0 = unknown) whatever the format; only the pairs asked for are unpacked.
 """
 import os
 import re
@@ -29,10 +34,21 @@ class Topics:
         for name in self.FILES:
             setattr(self, name, np.load(os.path.join(folder, name + ".npy"), mmap_mode="r"))
         self.meta = json.load(open(os.path.join(folder, "meta.json")))
+        self.format = int(self.meta.get("format") or 2)
+        if self.format not in (2, 3):
+            raise ValueError(f"{folder}: topic files of format {self.format}, this server reads formats 2 and 3")
+        self.packed = self.format == 3
+        self.year_base = int(self.meta.get("year_base") or 0)         # format 3: stored year = year - year_base
         self.has_author_layout = all(os.path.isfile(os.path.join(folder, name + ".npy")) for name in self.AUTHOR_FILES)
         if self.has_author_layout:
             for name in self.AUTHOR_FILES:
                 setattr(self, name, np.load(os.path.join(folder, name + ".npy"), mmap_mode="r"))
+        self._places = {}                                              # (term, author) -> place on the term's list (see _place)
+        self.over = {}                                                 # format 3: counts of 255 or more, by array name
+        if self.packed:
+            for name in ("term_counts", "author_counts"):
+                if os.path.isfile(os.path.join(folder, name + "_over.npy")):
+                    self.over[name] = (np.load(os.path.join(folder, name + "_over_pos.npy")), np.load(os.path.join(folder, name + "_over.npy")))
         self.terms = json.load(open(os.path.join(folder, "terms.json"), encoding="utf-8"))
         self.n_terms = len(self.terms)
         # word -> term ids, and the sorted word list for prefix ranges
@@ -88,23 +104,118 @@ class Topics:
         return {"term": t, "name": rec["name"], "kind": rec["kind"], "subfield": rec["subfield"], "field": rec["field"],
                 "n_authors": rec["n_authors"], "n_pubs": rec["n_pubs"]}
 
+    # ---- reading the arrays (both formats)
+    def _ids(self, stored):
+        """Plain ids (int32) of a piece of term_authors / author_terms."""
+        if not self.packed:
+            return stored
+        ids = stored["lo"].astype(np.int32)
+        ids |= stored["hi"].astype(np.int32) << 16
+        return ids
+
+    def _counts(self, name, stored, positions):
+        """Counts (int32) of a piece of the array `name`; positions: where the piece sits in the array (a start, or an
+        array of positions), needed for the counts of 255 or more of format 3."""
+        if not self.packed:
+            return stored
+        counts = stored.astype(np.int32)
+        over_pos, over = self.over[name]
+        if np.isscalar(positions):
+            a, b = np.searchsorted(over_pos, (positions, positions + counts.shape[0]))
+            if b > a:
+                counts[over_pos[a:b] - positions] = over[a:b]
+        else:
+            big = np.flatnonzero(counts == 255)
+            if big.size:
+                counts[big] = over[np.searchsorted(over_pos, positions[big])]
+        return counts
+
+    def _years(self, stored):
+        """Years (int16, 0 = unknown) of a piece of term_years / author_years."""
+        if not self.packed:
+            return stored
+        years = stored.astype(np.int16)
+        years[years > 0] += self.year_base
+        return years
+
+    def _from_year(self, stored, year_from):
+        """Mask of the stored years that are year_from or later."""
+        if not self.packed:
+            return stored >= year_from
+        threshold = max(year_from - self.year_base, 1)
+        if threshold > 255:
+            return np.zeros(stored.shape[0], dtype=bool)
+        return stored >= np.uint8(threshold)
+
     # ---- authors of a term
     def valid_term(self, t):
         return 0 <= t < self.n_terms
 
-    def authors(self, t):
-        """(author ids, publication counts, newest years) of term t, strongest author first (views)."""
+    def authors(self, t, limit=None):
+        """(author ids, publication counts, newest years) of term t, strongest author first; with a limit the first
+        limit of them only."""
         lo, hi = int(self.term_off[t]), int(self.term_off[t + 1])
-        return self.term_authors[lo:hi], self.term_counts[lo:hi], self.term_years[lo:hi]
+        if limit is not None:
+            hi = min(hi, lo + limit)
+        return self._ids(self.term_authors[lo:hi]), self._counts("term_counts", self.term_counts[lo:hi], lo), self._years(self.term_years[lo:hi])
+
+    def top_authors(self, t, n, year_from=None, hidden=()):
+        """(number of authors, ids, counts, newest years of the first n of them) of term t, strongest first, as lists;
+        year_from keeps the authors with a publication from that year on, hidden (author ids) are left out. Only
+        the years are read for the whole term, and only with a year_from: the rest is read for the n authors."""
+        lo, hi = int(self.term_off[t]), int(self.term_off[t + 1])
+        keep = self._from_year(self.term_years[lo:hi], year_from) if year_from is not None else None
+        total = hi - lo if keep is None else int(np.count_nonzero(keep))
+        drop = []                              # places of the hidden authors on the list (in most terms: none)
+        for a in hidden:
+            place = self._place(t, a, lo, hi)
+            if place is not None and (keep is None or keep[place]):
+                drop.append(place)
+        total -= len(drop)
+        take = n + len(drop)
+        if keep is None:
+            end = min(lo + take, hi)
+            places = np.arange(0, end - lo)
+            ids, counts, years = self._ids(self.term_authors[lo:end]), self._counts("term_counts", self.term_counts[lo:end], lo), self._years(self.term_years[lo:end])
+        else:
+            places = np.flatnonzero(keep)[:take]
+            at = places + lo
+            ids, counts, years = self._ids(self.term_authors[at]), self._counts("term_counts", self.term_counts[at], at), self._years(self.term_years[at])
+        if drop:
+            shown = ~np.isin(places, drop)
+            ids, counts, years = ids[shown], counts[shown], years[shown]
+        return total, ids[:n].tolist(), counts[:n].tolist(), years[:n].tolist()
+
+    def _place(self, t, a, lo, hi):
+        """Place (0 = first) of author a on the whole list of term t, or None. Looked up once per pair and kept: it is
+        asked for the hidden authors only, with every request for one of their terms."""
+        place = self._places.get((t, a), -1)
+        if place == -1:
+            place = None
+            if not self.has_author_layout or t in self.author_terms_of(a)[0]:    # the layout by author holds every pair of the layout by term
+                where = np.flatnonzero(self._ids(self.term_authors[lo:hi]) == a)
+                place = int(where[0]) if where.size else None
+            if len(self._places) > 100_000:
+                self._places.clear()
+            self._places[(t, a)] = place
+        return place
+
+    def rank(self, t, a, within):
+        """Place (1 = first) of author a among the first `within` authors of term t, or None."""
+        lo = int(self.term_off[t])
+        hi = min(lo + within, int(self.term_off[t + 1]))
+        hit = np.flatnonzero(self._ids(self.term_authors[lo:hi]) == a)
+        return int(hit[0]) + 1 if hit.size else None
 
     # ---- terms of an author
     def author_terms_of(self, a):
-        """(term ids, publication counts, newest years) of author a, strongest term first (views);
+        """(term ids, publication counts, newest years) of author a, strongest term first;
         empty when the author layout was not built."""
         if not self.has_author_layout or not (0 <= a < self.author_off.shape[0] - 1):
-            return self.term_authors[0:0], self.term_counts[0:0], self.term_years[0:0]
+            empty = np.zeros(0, dtype=np.int32)
+            return empty, empty, empty.astype(np.int16)
         lo, hi = int(self.author_off[a]), int(self.author_off[a + 1])
-        return self.author_terms[lo:hi], self.author_counts[lo:hi], self.author_years[lo:hi]
+        return self._ids(self.author_terms[lo:hi]), self._counts("author_counts", self.author_counts[lo:hi], lo), self._years(self.author_years[lo:hi])
 
 
 def load(folder):

@@ -52,7 +52,10 @@ for t, rec in enumerate(terms):
     if rec["kind"] not in ("topic", "subfield") or rec["n_authors"] <= 0:
         continue
     topic_urls.append(address("topic", rec["name"]))
-    for a in term_authors[int(term_off[t]):int(term_off[t]) + TOP].tolist():   # strongest authors first
+    top = term_authors[int(term_off[t]):int(term_off[t]) + TOP]               # strongest authors first
+    if top.dtype.names:                                                       # packed by db_topics_pack.py: ids in 3 bytes
+        top = top["lo"].astype(np.int32) | (top["hi"].astype(np.int32) << 16)
+    for a in top.tolist():
         if a not in seen:
             seen.add(a)
             authors.append(a)

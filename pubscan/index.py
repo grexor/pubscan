@@ -852,26 +852,14 @@ class TableClass():
                 authors = []          # topics found: the list shows them and their top authors, no name matches
             n = SUGGEST_TOPIC_AUTHORS if len(terms) == 1 else SUGGEST_TOPIC_AUTHORS_EACH
             for term in terms:
-                ids, counts, years = self.without_hidden(*TOPICS.authors(term["term"]), n)
+                _, ids, counts, years = TOPICS.top_authors(term["term"], n, hidden=GRAPH.hidden)
                 topics.append(dict(term, authors=[{"orcid": GRAPH.orcid(a), "name": GRAPH.name(a), "n": int(c), "year": int(y) if y > 0 else None}
-                                                  for a, c, y in zip(ids[:n].tolist(), counts[:n].tolist(), years[:n].tolist())]))
+                                                  for a, c, y in zip(ids, counts, years)]))
         first = {k: v for k, v in topics[0].items() if k != "authors"} if topics else None   # "topic", "topic_authors": the answer as it was with one topic
         return [self.return_string(json.dumps({"authors": authors, "topics": topics, "topic": first, "topic_authors": topics[0]["authors"] if topics else [],
                                                "n_terms": n_terms, "n_authors": n_authors}))]     # all terms matching the text (the list shows the first of them)
 
     # ---- topic search: OpenAlex topics / subfields / keywords -> authors (openalex/db_topics.py)
-
-    def without_hidden(self, ids, counts, years, limit=None):
-        """The authors of a term without the hidden ones (openalex/hidden_authors.tab). With a limit only the
-        start of the list is looked at: enough to fill the limit after leaving the hidden authors out."""
-        hidden = GRAPH.hidden
-        if not hidden:
-            return ids, counts, years
-        if limit is not None:
-            n = limit + len(hidden)
-            ids, counts, years = ids[:n], counts[:n], years[:n]
-        keep = ~np.isin(ids, np.fromiter(hidden, dtype=np.int64, count=len(hidden)))
-        return ids[keep], counts[keep], years[keep]
 
     def topic_suggest(self):
         """Terms matching the typed text (word prefixes), for the topic autocomplete."""
@@ -915,12 +903,7 @@ class TableClass():
     def topic_authors_data(self, term, year_from=None):
         """The answer of topic_authors for a term id: {"term", "n_total", "authors": [{"orcid", "name", "n", "year"}, ...]}."""
         GRAPH.refresh_exclusions()
-        ids, counts, years = self.without_hidden(*TOPICS.authors(term))
-        if year_from is not None:
-            keep = years >= year_from                 # keeps the count order (boolean mask)
-            ids, counts, years = ids[keep], counts[keep], years[keep]
-        n_total = int(ids.shape[0])
-        ids, counts, years = ids[:MAX_TOPIC_AUTHORS].tolist(), counts[:MAX_TOPIC_AUTHORS].tolist(), years[:MAX_TOPIC_AUTHORS].tolist()
+        n_total, ids, counts, years = TOPICS.top_authors(term, MAX_TOPIC_AUTHORS, year_from, GRAPH.hidden)   # without the hidden authors (openalex/hidden_authors.tab)
         authors = [{"orcid": GRAPH.orcid(a), "name": GRAPH.name(a), "n": int(c), "year": int(y) if y > 0 else None}
                    for a, c, y in zip(ids, counts, years)]
         return {"term": TOPICS.term_record(term), "n_total": n_total, "authors": authors}
@@ -963,9 +946,7 @@ class TableClass():
         n_total = len(result)
         result = result[:limit]
         for rec in result:   # is the author among the top authors of the term (the list topic_authors shows)?
-            lo = int(TOPICS.term_off[rec["term"]]); hi = min(lo + MAX_TOPIC_AUTHORS, int(TOPICS.term_off[rec["term"] + 1]))
-            hit = np.flatnonzero(TOPICS.term_authors[lo:hi] == aid)
-            rec["rank"] = int(hit[0]) + 1 if hit.size else None
+            rec["rank"] = TOPICS.rank(rec["term"], aid, MAX_TOPIC_AUTHORS)
         return n_total, result
 
 # ---- web/index.html as the server sends it (action page; the content is put together in pages.py)

@@ -32,6 +32,9 @@ Files (numpy .npy, little endian) in the output folder:
                                       "domain", "n_authors", "n_pubs"}; the list index is the term id; n_authors
                                       and n_pubs count what the layout by term counts (without RANK_WITHOUT)
   meta.json         counts, source files and build time
+This is format 2 of the table. As its last step the script packs it in place into format 3 (db_topics_pack.py:
+5 bytes a pair instead of 8, the arrays above with smaller types), which is what the server holds in memory;
+PACK=0 keeps format 2. pubscan/topics.py reads both.
 
 Memory: the (author, term) pairs never sit in memory all at once. They are spilled to disk by author range,
 aggregated range by range, written out by author, spilled again by term range and written out by term.
@@ -52,6 +55,7 @@ vocab_path = sys.argv[2] if len(sys.argv) > 2 else "works_topics_vocab.tab.gz"
 graph_dir = sys.argv[3] if len(sys.argv) > 3 else "graph"
 out_dir = sys.argv[4] if len(sys.argv) > 4 else "topics"
 works_path = sys.argv[5] if len(sys.argv) > 5 else "works.tab.gz"
+PACK = os.environ.get("PACK", "1") != "0"       # pack the finished table into format 3 (db_topics_pack.py)
 RANK_WITHOUT = sorted({t.strip() for t in os.environ.get("RANK_WITHOUT", "preprint").split(",") if t.strip()})   # work types the ranking leaves out
 KEYWORD_MIN_SCORE = float(os.environ.get("KEYWORD_MIN_SCORE", "0.5"))
 N_PARTITIONS = 32                 # author ranges (pass 1 and 2) and term ranges (pass 3)
@@ -381,5 +385,8 @@ meta = {"terms": T, "topics": len(topic_term), "subfields": len(subfield_term), 
         "works": os.path.abspath(works_path) if RANK_WITHOUT else None,
         "built": time.strftime("%Y-%m-%d %H:%M:%S"), "format": 2, "author_layout": True}
 json.dump(meta, open(os.path.join(out_dir, "meta.json"), "w"), indent=1)
+if PACK:
+    import db_topics_pack                        # next to this script
+    db_topics_pack.pack(out_dir, out_dir)
 total = sum(os.path.getsize(os.path.join(out_dir, f)) for f in os.listdir(out_dir))
 print(f"Author-topic table built in {out_dir}: {T:,} terms, {P:,} author-term pairs ({R:,} in the ranking by term), {total / 2**30:.2f} GB, {time.time() - t0:.0f}s")

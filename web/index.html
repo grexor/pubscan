@@ -94,6 +94,10 @@
         .header_actions { display: flex; align-items: center; justify-content: flex-end; gap: 22px; height: 28px; box-sizing: border-box; padding-left: 3px;
             color: aliceblue; font-size: 15px; white-space: nowrap; }
         .header_actions a.links { display: inline-flex; align-items: center; line-height: 1; }
+        #btn_home { display: inline-flex; align-items: center; flex-shrink: 0; margin: 0 9px 0 2px; padding: 5px 8px; border: 1px solid rgba(255, 255, 255, 0.55); border-radius: 13px; font-size: 13px; line-height: 1; white-space: nowrap; }
+        #btn_home i { font-size: 12px; }
+        #btn_home:hover { background: rgba(255, 255, 255, 0.16); }
+        html.phone #btn_home { margin: 0 4px 0 0; padding: 5px 6px; }
         .header_actions a.links i { margin-right: 7px; font-size: 14px; }
         /* the star button is drawn a tenth larger; it grows to the left, so its right edge keeps the distance */
         /* the like: a heart, the word and the number of likes; red and filled once given, a second click takes it back */
@@ -105,7 +109,7 @@
         html.phone #btn_like i { font-size: 17px; margin-right: 0; }
         html.phone #btn_like #like_count { margin-left: 5px; }
         html.phone #btn_like { padding: 6px 2px; }
-        html.phone .header_actions { gap: 16px; }
+        html.phone .header_actions { gap: 12px; }
         html.phone .share_word { display: none; }     /* the share icon alone: the room goes to the title */
         html.phone #btn_share i { font-size: 17px; margin-right: 0; }
         html.phone #btn_share { padding: 6px 2px; }
@@ -119,8 +123,8 @@
         /* phones: the tagline gives way, and makes room for the name of the author or the topic when there is one */
         html.phone .header_tagline { flex-shrink: 1; }
         .tagline_short, html.phone .tagline_long { display: none; }       /* phones: a shorter tagline that fits beside the logo */
-        html.phone .tagline_short { display: block; font-size: 12px; line-height: 14px; }      /* two small lines */
-        @media (max-width: 350px) { html.phone .tagline_short { display: none; } }             /* no room beside the logo: nothing instead of a cut text */
+        html.phone .tagline_short { display: block; font-size: 11px; line-height: 13px; }      /* two small lines */
+        @media (max-width: 385px) { html.phone .tagline_short { display: none; } }             /* no room beside the logo: nothing instead of a cut text */
         html.phone .graph_title { display: block; text-align: left; padding: 0 8px 0 6px; font-size: 14.5px; line-height: 1.2; color: aliceblue; }
         html.phone .graph_title b, html.phone .graph_title .gt_what { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         html.phone .graph_title .gt_what { font-size: 11.5px; color: #d6e4fb; }
@@ -140,11 +144,16 @@
     <div id="div_top" style="background-color:rgb(77, 131, 231); padding-left: 10px; padding-top: 10px; padding-bottom: 5px;">
         <div style="display: flex; width: 100%; flex-wrap: nowrap; align-items: center;">
             
+            <!-- the way to the start page in words, for visitors who arrive on the page of an author or a topic
+                 (on the start page too, so that the header is the same everywhere): a house -->
+            <a id="btn_home" class="links" href="https://pubscan.org/" title="pubScan start page: search a researcher, browse research topics" aria-label="pubScan start page"><i class="fas fa-home"></i></a>
+
             <div style="text-align: left; padding: 2px; flex-shrink: 0;">
                 <a href="https://pubscan.org" title="pubScan: start page">
                     <img src="pubscan_logo_small.jpg" alt="pubScan" width="84" height="22" style="height: 22px; width: auto; display: block;">
                 </a>
             </div>
+
             
             <div class="header_tagline">
                 <!-- a link to the start page on every page: the pages of authors and topics name it with these words -->
@@ -357,7 +366,11 @@
             const report = node && node.id ? '<div class="pub_report"><a href="' + esc(feedback_url("data", node)) + '" target="_blank" rel="noopener" title="A publication that is not by this author, or another error: report it (opens a prepared note on GitHub)"><i class="far fa-flag"></i>Report an error</a></div>' : "";
             const chips = node && node.id ? '<div class="pub_chips" data-orcid="' + esc(node.id) + '">' + (topic_chips_cache[String(node.id).toUpperCase()] || "") + '</div>' : "";
             if (node && node.id) load_topic_chips(node.id);
-            return affiliation || report || chips ? affiliation + chips + report + "<br>" : "<br><br>";
+            // the ways on from here: most visitors arrive on the page of one author and have not seen the start page
+            const onward = '<div class="pub_onward"><a href="https://pubscan.org/"><i class="fas fa-search"></i>Search another researcher</a>'
+                + '<a href="https://pubscan.org/#topics"><i class="fas fa-tags"></i>Browse topics</a>'
+                + '<a href="https://pubscan.org/#about"><i class="fas fa-info-circle"></i>About pubScan</a></div>';
+            return affiliation + chips + report + onward + "<br>";
         }
 
         // ---- topic labels of an author: the main topics (TOPIC_CHIPS of them) as links to the author lists of the
@@ -2287,6 +2300,10 @@
     html.phone .changelog_box { padding: 18px 16px 16px 16px; width: 94%; }
     /* under the affiliation, in the same two columns (icon, text), smaller and paler */
     .pub_report { margin-top: 3px; font-size: 12.5px; }
+    .pub_onward { display: flex; flex-wrap: wrap; gap: 3px 16px; margin-top: 9px; padding-top: 8px; border-top: 1px solid #ececec; font-size: 12.5px; }
+    .pub_onward a { color: #4d83e7 !important; text-decoration: none; white-space: nowrap; }
+    .pub_onward a:hover { text-decoration: underline; }
+    .pub_onward i { font-size: 11px; margin-right: 5px; color: inherit !important; }
     .pub_report a { color: #a9a9a9 !important; text-decoration: none; }
     .pub_report a:hover { color: #525252 !important; }
     .pub_report i { font-size: 11px; width: 16px; margin-right: 4px; text-align: center; color: inherit !important; }
@@ -2726,7 +2743,7 @@ function swap_pub_mobile() {
         <div class="ab_stat"><b>&lt; 1 s</b><span>to build a network</span></div>
     </div>
 </div>
-<div class="ab_section">
+<div class="ab_section" id="about">
     <h2>What is a co-authorship network?</h2>
     <p class="ab_lead">A scientific co-authorship network is a map of collaboration in research. It is also called a coauthorship network, a publication network, a research network or a collaboration network: the network of a researcher and their collaborators. Every <b>node</b> is a researcher, and an <b>edge</b> connects two researchers who have written at least one publication together. Looking at the network of one scientist shows at a glance who their closest collaborators are, which research groups they belong to, and how those groups are connected.</p>
     <figure class="ab_figure">

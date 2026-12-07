@@ -1108,8 +1108,6 @@
             document.getElementById("donate_bar_fill").style.width = Math.min(100, 100 * collected / goal) + "%";
             const bar = document.getElementById("donate_bar");
             bar.setAttribute("aria-valuemax", goal); bar.setAttribute("aria-valuenow", Math.min(collected, goal));
-            const day = /^\d{4}-\d{2}-\d{2}$/.test(state.updated || "") ? new Date(state.updated + "T12:00:00") : null;
-            document.getElementById("donate_updated").textContent = day ? " (as of " + day.toLocaleDateString("en-GB", {day: "numeric", month: "long", year: "numeric"}) + ")" : "";
         }
         // a click on a donation link (banner, footer, About text, end of the start page) is noted in the server's log
         function note_donate_click(event) {
@@ -2698,7 +2696,7 @@ function swap_pub_mobile() {
         <h2><i class="fas fa-hand-holding-heart"></i>Please donate</h2>
         <p>Find pubScan cool and useful? It is free and shows no advertising. Help us collect <span id="donate_goal_text">$1,000</span>: that keeps the server running for one year.</p>
         <div class="ab_donate_bar" role="progressbar" aria-label="Donations collected" aria-valuemin="0" aria-valuemax="1000" aria-valuenow="0" id="donate_bar"><span id="donate_bar_fill"></span></div>
-        <div class="ab_donate_amount"><b id="donate_collected">$0</b> of <span id="donate_goal">$1,000</span> collected<span id="donate_updated"></span></div>
+        <div class="ab_donate_amount"><b id="donate_collected">$0</b> of <span id="donate_goal">$1,000</span> collected</div>
     </div>
     <a class="ab_button" href="https://buy.stripe.com/cNi6oI2ON1Sb1II0O0e3e01" target="_blank" rel="noopener"><i class="fas fa-heart"></i>Donate</a>
 </div>

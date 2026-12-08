@@ -1379,7 +1379,7 @@
                                     {
                                         const center_node = nodes_all.find(node => String(node.id).toUpperCase() === String(current_center).toUpperCase());
                                         if (center_node) {
-                                            set_page_head(center_node.label + ": collaboration network and co-authors | pubScan",
+                                            set_page_head(center_node.label + ": co-authorship network, papers and scientific collaboration network | pubScan",
                                                 "The collaboration network of " + center_node.label + (center_node.aff ? " (" + center_node.aff + ")" : "") + ": publications, co-authors and collaborators, with their clusters, topics and joint papers. An interactive co-authorship network (research network, publication network) from OpenAlex and ORCID data, on pubScan.",
                                                 "/" + encodeURIComponent((center_node.label + " " + center_node.id).replace(/ /g, "_")));
                                         }
@@ -2736,7 +2736,7 @@ function swap_pub_mobile() {
 <div class="ab_donate" id="ab_donate">
     <div class="ab_donate_text">
         <h2><i class="fas fa-hand-holding-heart"></i>Please donate</h2>
-        <p>Find pubScan cool and useful? It is free and shows no advertising. Help us collect <span id="donate_goal_text">$1,000</span>: that keeps the server running for one year.</p>
+        <p>Find pubScan cool and useful? It is free and shows no advertising. Help us collect <span id="donate_goal_text">$1,000</span>: that keeps the server running.</p>
         <div class="ab_donate_bar" role="progressbar" aria-label="Donations collected" aria-valuemin="0" aria-valuemax="1000" aria-valuenow="0" id="donate_bar"><span id="donate_bar_fill"></span></div>
         <div class="ab_donate_amount"><b id="donate_collected">$0</b> of <span id="donate_goal">$1,000</span> collected</div>
     </div>

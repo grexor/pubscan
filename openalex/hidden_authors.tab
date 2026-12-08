@@ -4,3 +4,4 @@
 # openalex/db_graph.py leaves them out of the next build.
 # One ORCID iD per line, followed by a note (tab or blank separated). # starts a comment.
 0000-0002-8619-4576	Mark D. Robinson: empty ORCID record; OpenAlex attached 14 works of several namesakes to it
+0000-0001-7556-2778	Apurva Kumar Pandya: an earlier iD that ORCID has deactivated; his works are given to 0000-0003-0178-3978 at the next build (reassignments.tab), reported by the author 2026-12-08

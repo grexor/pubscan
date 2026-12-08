@@ -113,7 +113,7 @@ class Template:
 
 def with_head(text, head, index=True):
     """The page with title, description, canonical address and Open Graph fields from head ({"title",
-    "description", "url"}; without a title only the canonical address is set). index False marks the page noindex
+    "description", "url", optionally "image" and "image_alt": the picture of a link preview; without a title only the canonical address is set). index False marks the page noindex
     (an address that names nobody). Only whole tags that the file is known to contain are replaced."""
     if not index:
         text = text.replace('<meta name="robots" content="index, follow">', '<meta name="robots" content="noindex, follow">', 1)
@@ -129,6 +129,10 @@ def with_head(text, head, index=True):
                          (r'<meta property="og:description" content="[^"]*">', f'<meta property="og:description" content="{e["description"]}">'),
                          (r'<meta property="og:url" content="[^"]*">', f'<meta property="og:url" content="{e["url"]}">')):
         text = re.sub(pattern, lambda m: tag, text, count=1)
+    if "image" in e:      # the picture of a link preview: of this page instead of the one of the site (1200 x 630, see card.py)
+        tags = (f'<meta property="og:image" content="{e["image"]}">\n    <meta property="og:image:width" content="1200">\n    <meta property="og:image:height" content="630">'
+                + (f'\n    <meta property="og:image:alt" content="{e["image_alt"]}">' if "image_alt" in e else ""))
+        text = re.sub(r'<meta property="og:image" content="[^"]*">', lambda m: tags, text, count=1)
     return text
 
 

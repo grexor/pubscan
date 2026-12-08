@@ -23,6 +23,7 @@ import re
 import logging
 import logging.handlers
 import threading
+import time
 import urllib.parse
 from itertools import combinations
 from difflib import SequenceMatcher
@@ -36,6 +37,13 @@ except ImportError: # running outside the package (tests): same folder
     import graph as graph_module
     import topics as topics_module
     import pages as pages_module
+try:      # the share picture of an author (card.py) needs Pillow; without it the pages keep the picture of the site
+    try:
+        from pubscan import card as card_module
+    except ImportError:
+        import card as card_module
+except ImportError:
+    card_module = None
 
 # config
 max_nodes = 100
@@ -66,6 +74,15 @@ DONATE_PLACES = ("banner", "footer", "about", "end")   # where on the page a don
 START_FROM = ("direct", "site", "author", "topic", "start", "back", "reload")   # where a view of the start page came from (start_view, from=; for the search log)
 START_PARTS = ("topics", "about", "list")   # the part of the start page that was asked for (start_view, part=)
 TOPIC_SOURCES = ("chip", "panel", "browse", "search")   # where on the page a topic list was opened from (topic_authors, from=; for the search log)
+MAX_CARD_FILES = 20000           # share pictures kept on disk (action card; about 100 kB each); the oldest go first
+# The programs that fetch a page to show a preview of a link somebody shares (by their User-Agent). Only for them and
+# for browsers a share picture is drawn; other crawlers follow og:image as well (150 pictures a minute within
+# minutes of the first day) and get a picture that is already on disk, or else the picture of the site.
+PREVIEWERS = re.compile(r"facebookexternalhit|Facebot|meta-externalagent|LinkedInBot|Twitterbot|Slackbot|Slack-ImgProxy|WhatsApp|TelegramBot|Discordbot|"
+                        r"Bluesky|Mastodon|Pleroma|Akkoma|Misskey|SkypeUriPreview|MicrosoftPreview|Teams|Signal|Viber|Line/|redditbot|Pinterest|"
+                        r"Embedly|Iframely|Synapse|Zulip|Mattermost|Google-InspectionTool|vkShare|Snap URL Preview|kakaotalk", re.I)
+SITE_PICTURE = "https://raw.githubusercontent.com/grexor/pubscan/main/web/pubscan_splash.jpg"   # og:image of the pages without a picture of their own
+CARD_DAYS = 30                   # a kept picture is drawn again after this many days
 MAX_PAGE_COAUTHORS = max_nodes - 1   # co-authors listed in the page of an author as the server sends it: as many as the network shows
 SUGGEST_NAMES = 6                # name matches in the search box suggestions (none when a topic matches)
 MAX_SEARCH_RANKED = 3000         # name matches that author_search ranks by publications (of more, the first ones the index gives)
@@ -143,6 +160,15 @@ if not search_log.handlers:
     search_log.addHandler(_handler)
 
 class BadRequest(Exception):
+    pass
+
+class NotFound(Exception):
+    pass
+
+class Busy(Exception):
+    pass
+
+class Redirect(Exception):
     pass
 
 class ConcurrencyLimiter:
@@ -237,6 +263,77 @@ class Likes():
                 self.keys.discard(key)
             return {"likes": len(self.keys), "liked": False}
 
+class Cards():
+    """The share pictures of authors on disk (action card): <folder>/<ORCID>.png. A picture is drawn once and kept;
+    it is drawn again when the data, the drawing code or a file of corrections is newer than it, or after CARD_DAYS
+    days. At most MAX_CARD_FILES are kept: when there are more, the oldest tenth is removed."""
+
+    def __init__(self, folder, newer_than=()):
+        self.folder = folder
+        self.newer_than = [path for path in newer_than if path]
+        self.lock = threading.Lock()
+        self.written = 0
+
+    def path(self, orcid):
+        return os.path.join(self.folder, orcid + ".png")
+
+    def valid_from(self):
+        """A picture older than this is out of date: the newest change of the data and of the code that draws."""
+        times = [time.time() - CARD_DAYS * 86400]
+        for path in self.newer_than:
+            try:
+                times.append(os.path.getmtime(path))
+            except OSError:
+                pass
+        return max(times)
+
+    def get(self, orcid):
+        if not self.folder:
+            return None
+        path = self.path(orcid)
+        try:
+            if os.path.getmtime(path) < self.valid_from():
+                return None
+            with open(path, "rb") as f:
+                return f.read()
+        except OSError:
+            return None
+
+    def put(self, orcid, data):
+        if not self.folder:
+            return
+        try:
+            os.makedirs(self.folder, exist_ok=True)
+            temporary = self.path(orcid) + f".{threading.get_ident()}.tmp"
+            with open(temporary, "wb") as f:
+                f.write(data)
+            os.replace(temporary, self.path(orcid))
+            with self.lock:
+                self.written += 1
+                prune = self.written % 200 == 1
+            if prune:
+                self.prune()
+        except OSError:
+            pass
+
+    def prune(self):
+        files = []
+        with os.scandir(self.folder) as entries:
+            for entry in entries:
+                if entry.name.endswith(".png"):
+                    files.append((entry.stat().st_mtime, entry.path))
+        if len(files) > MAX_CARD_FILES:
+            files.sort()
+            for _, path in files[:len(files) - MAX_CARD_FILES + MAX_CARD_FILES // 10]:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+
+cards = Cards(os.environ.get("pubscan_cards") or (os.path.join(DATA_DIR, "cards") if DATA_DIR else None),
+              [os.path.join(GRAPH_DIR, "orcids.npy") if GRAPH_DIR else None, getattr(card_module, "__file__", None),
+               graph_module.EXCLUSIONS, graph_module.HIDDEN, graph_module.NAMES])
+
 likes = Likes(os.environ.get("pubscan_likes") or (os.path.join(DATA_DIR, "likes.tab") if DATA_DIR else None))
 
 def client_ip(environ):
@@ -312,6 +409,7 @@ class TableClass():
         "donate_click": ("donate_click", True),
         "start_view": ("start_view", True),
         "page": ("page", "html"),
+        "card": ("card", "png"),
     }
 
     def return_string(self, cont):
@@ -372,10 +470,12 @@ class TableClass():
             yield from self.error("404 Not Found", "requested action not found")
             return
         handler_name, is_json = spec
-        content_type = 'text/html; charset=utf-8' if is_json == "html" else 'application/json; charset=utf-8' if is_json else 'text/plain; charset=utf-8'
+        content_type = 'image/png' if is_json == "png" else 'text/html; charset=utf-8' if is_json == "html" else 'application/json; charset=utf-8' if is_json else 'text/plain; charset=utf-8'
         headers = [('Content-type', content_type), ('X-Content-Type-Options', 'nosniff')]
         if is_json == "html":
             headers.append(('Cache-Control', 'no-cache'))   # as for the static page: browsers ask before reusing a copy
+        if is_json == "png":
+            headers.append(('Cache-Control', 'public, max-age=86400'))   # the sites that show link previews keep their own copy anyway
         if action in ("get_likes", "like", "unlike", "donate_click", "start_view"):
             headers.append(('Cache-Control', 'no-store'))
 
@@ -394,6 +494,15 @@ class TableClass():
                 body = getattr(self, handler_name)() # validates the parameters, returns the response iterable
             except BadRequest as e:
                 yield from self.error("400 Bad Request", str(e))
+                return
+            except NotFound as e:
+                yield from self.error("404 Not Found", str(e))
+                return
+            except Redirect as e:
+                self.start("302 Found", [("Location", str(e)), ("Cache-Control", "no-store")])
+                return
+            except Busy:
+                yield from self.error("503 Service Unavailable", "the server is busy, please retry in a few seconds", [("Retry-After", "5")])
                 return
             self.start("200 OK", headers)
             yield from body
@@ -725,6 +834,9 @@ class TableClass():
                             "url": SITE_URL + pages_module.author_path(name, GRAPH.orcid(aid))}
                     shown = pubs[:MAX_PUBS_PER_AUTHOR].tolist()
                     coauthors, n_coauthors = self.top_coauthors(aid, MAX_PAGE_COAUTHORS)
+                    if card_module is not None and coauthors:   # the picture a link preview shows: the network of this author (action card)
+                        head["image"] = f"{SITE_URL}/card/{GRAPH.orcid(aid)}.png"
+                        head["image_alt"] = f"The co-authorship network of {name}"
                     n_topics, topics = self.author_topic_list(aid) if TOPICS is not None and TOPICS.has_author_layout else (0, [])
                     slots = pages_module.author_slots({
                         "orcid": GRAPH.orcid(aid), "name": name, "affiliation": affiliation, "n_shown": len(shown), "publications": GRAPH.records(shown),
@@ -736,6 +848,48 @@ class TableClass():
             slots = dict(slots or {}, **pages_module.topic_browser_slots(topic_index()[0]))
         text = pages_module.with_head(template.render(slots), head, index=head is not None)
         return [self.return_string(text)]
+
+    def card(self):
+        """The share picture of an author (orcid=), a PNG of 1200 x 630: name, affiliation, numbers of publications
+        and co-authors, and the network as the page shows it (card.py). It is what the page of the author names as
+        og:image, under the address /card/<ORCID>.png, so sites and apps that preview a link show the network of
+        that author. Drawn at the first request and kept on disk (Cards); drawing counts as a network build for
+        the limits. Only link previews and browsers have a picture drawn: another crawler gets a kept picture or is sent
+        to the picture of the site (PREVIEWERS). Every answered request is written to the search log ("pubscan card: ..."): the crawler mark of the line
+        names the site that asked (LinkedInBot, Twitterbot, Slackbot ...), which shows where links are shared."""
+        orcid = str(self.pars.get("orcid", "") or "").upper()
+        if card_module is None or GRAPH is None:
+            raise NotFound("no pictures on this server")
+        aid = GRAPH.lookup(orcid) if ORCID_RE.match(orcid) else None
+        if aid is None:
+            raise NotFound("no such author")
+        GRAPH.refresh_exclusions()
+        n = int(GRAPH.pubs(aid).shape[0])
+        if n == 0 or aid in GRAPH.hidden:
+            raise NotFound("no such author")
+        orcid, name = GRAPH.orcid(aid), GRAPH.name(aid)
+        data = cards.get(orcid)
+        agent = self.environ.get("HTTP_USER_AGENT", "")
+        if data is not None or not crawler_name(agent) or PREVIEWERS.search(agent):   # (not the crawlers that are sent to the picture of the site)
+            self.logme(f"pubscan card: {name.lower()} {orcid.lower()}")
+        if data is None:
+            if crawler_name(agent) and not PREVIEWERS.search(agent):
+                raise Redirect(SITE_PICTURE)
+            if not network_limiter.acquire(self.ip):
+                raise Busy()
+            try:
+                network = {}
+                for line in self.author_network(name.lower(), orcid, None, None):
+                    record = json.loads(line)
+                    if record.get("instruction") == "data":
+                        network = record
+                affiliation = GRAPH.affiliation(aid)
+                data = card_module.render(network.get("nodes_all") or [], network.get("edges_all") or [], orcid, name,
+                                          affiliation[0] if affiliation else None, n, network.get("n_coauthors") or 0)
+            finally:
+                network_limiter.release(self.ip)
+            cards.put(orcid, data)
+        return [data]
 
     def top_coauthors(self, center, limit):
         """([(author id, shared publications, weight), ...] strongest first, number of co-authors) of an author, as

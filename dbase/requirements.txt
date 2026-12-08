@@ -8,6 +8,7 @@ joblib==1.5.2
 lxml==5.3.1
 networkx==3.5
 numpy==2.2.6
+pillow==13.0.0
 psutil==7.0.0
 psycopg2-binary==2.9.10
 pysam==0.23.0

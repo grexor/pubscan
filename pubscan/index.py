@@ -63,6 +63,8 @@ MAX_AUTHOR_TOPICS = 100          # terms returned for one author (author_topics)
 MAX_TOPIC_SEARCH = 300           # topics and subfields returned for a text (topic_search: the list of all matching terms of the start page) ...
 MAX_KEYWORD_SEARCH = 200         # ... and keywords, those with the most publications
 DONATE_PLACES = ("banner", "footer", "about", "end")   # where on the page a donation link was clicked (donate_click, place=; for the search log)
+START_FROM = ("direct", "site", "author", "topic", "start", "back", "reload")   # where a view of the start page came from (start_view, from=; for the search log)
+START_PARTS = ("topics", "about", "list")   # the part of the start page that was asked for (start_view, part=)
 TOPIC_SOURCES = ("chip", "panel", "browse", "search")   # where on the page a topic list was opened from (topic_authors, from=; for the search log)
 MAX_PAGE_COAUTHORS = max_nodes - 1   # co-authors listed in the page of an author as the server sends it: as many as the network shows
 SUGGEST_NAMES = 6                # name matches in the search box suggestions (none when a topic matches)
@@ -308,6 +310,7 @@ class TableClass():
         "like": ("like", True),
         "unlike": ("like", True),
         "donate_click": ("donate_click", True),
+        "start_view": ("start_view", True),
         "page": ("page", "html"),
     }
 
@@ -373,7 +376,7 @@ class TableClass():
         headers = [('Content-type', content_type), ('X-Content-Type-Options', 'nosniff')]
         if is_json == "html":
             headers.append(('Cache-Control', 'no-cache'))   # as for the static page: browsers ask before reusing a copy
-        if action in ("get_likes", "like", "unlike", "donate_click"):
+        if action in ("get_likes", "like", "unlike", "donate_click", "start_view"):
             headers.append(('Cache-Control', 'no-store'))
 
         if method == "HEAD": # headers only, no work
@@ -414,6 +417,17 @@ class TableClass():
         sends it when the link is clicked; the link itself leads to the payment page of Stripe."""
         place = self.pars.get("place", "")
         self.logme("pubscan donate: " + (place if place in DONATE_PLACES else "other"))
+        return [self.return_string('{"ok": true}\n')]
+
+    def start_view(self):
+        """A view of the start page: written to the search log as "pubscan start: <from>[ <part>]", nothing else is
+        kept. The page sends it when the start page is shown: from says where the visitor came from (direct = address
+        typed or bookmark, site = another site, named by via; author, topic, start = a page of pubScan; back = Back or
+        Forward; reload), part the place asked for (topics, about: the links #topics and #about; list: a table of
+        authors or a list of topics). Counted per day they show whether the start page is found."""
+        origin = self.pars.get("from", "")
+        part = self.pars.get("part", "")
+        self.logme("pubscan start: " + (origin if origin in START_FROM else "other") + (" " + part if part in START_PARTS else ""))
         return [self.return_string('{"ok": true}\n')]
 
     def get_likes(self):

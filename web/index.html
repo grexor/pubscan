@@ -1267,6 +1267,31 @@
         var visit_via = "";
         try { const h = document.referrer ? new URL(document.referrer).hostname : ""; if (h && h !== location.hostname) visit_via = h; } catch (e) {}
 
+        // a view of the start page is noted in the server's log ("pubscan start: author topics") with where the visitor
+        // came from: direct (address typed, bookmark), site (another site, named by via), author / topic / start (a page
+        // of pubScan), back (Back or Forward), reload; and the part asked for: topics, about (the links #topics and
+        // #about), list (a table of authors or a list of topics). Nothing else is sent.
+        const start_hash = location.hash;       // read now: the page takes #topics out of the address after scrolling to it
+        function start_view_from() {
+            let nav = ""; try { nav = performance.getEntriesByType("navigation")[0].type; } catch (e) {}
+            if (nav === "back_forward") return "back";
+            if (nav === "reload") return "reload";
+            let ref = null; try { ref = document.referrer ? new URL(document.referrer) : null; } catch (e) {}
+            if (!ref) return "direct";
+            if (ref.hostname.replace(/^www\./, "") !== location.hostname.replace(/^www\./, "")) return "site";
+            if (/_\d{4}-\d{4}-\d{4}-\d{3}[\dXx]$/.test(ref.pathname)) return "author";
+            if (ref.pathname.startsWith("/topic")) return "topic";
+            return "start";
+        }
+        function note_start_view(from) {
+            const splash = document.getElementById("div_splash");
+            if (!splash || splash.classList.contains("hidden")) return;       // a network or the authors of a topic: not the start page
+            const part = start_hash === "#topics" ? "topics" : start_hash === "#about" ? "about" : /[?&](authors|topics|field)=/.test(location.search) ? "list" : "";
+            fetch("/gw/index.py?action=start_view&from=" + from + (part ? "&part=" + part : "") + (from === "site" && visit_via ? "&via=" + encodeURIComponent(visit_via) : ""), {keepalive: true}).catch(() => {});
+        }
+        document.addEventListener("DOMContentLoaded", function () { note_start_view(start_view_from()); });
+        window.addEventListener("pageshow", function (event) { if (event.persisted) note_start_view("back"); });   // shown again from the browser's page store
+
         function get_author_network(query) {
             hide_splash();
             hide_center_info();
@@ -3007,6 +3032,7 @@ function swap_pub_mobile() {
         load_start_text();
         document.getElementById("div_splash").classList.remove("hidden");
         place_search_box();
+        note_start_view("back");
     }
 
     // shareable URL of a topic list: /topic/<name with _ for spaces>[?since=<year>]

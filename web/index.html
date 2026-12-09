@@ -2746,6 +2746,7 @@ function swap_pub_mobile() {
 <div class="ab_news" id="ab_news">
     <h2><i class="fas fa-bullhorn"></i>News</h2>
     <ul>
+        <li><span class="ab_news_date">9 Dec 2026</span><span>Share your network on LinkedIn, Bluesky or other social media: the link preview now shows a picture of your own co-authorship network.</span></li>
         <li><span class="ab_news_date">6 Dec 2026</span><span>pubScan is reaching &gt;5K visitors per day from all across the world. We hope you find this resource useful and fun to explore. Hooray!</span></li>
     </ul>
 </div>
@@ -3122,7 +3123,7 @@ function swap_pub_mobile() {
                 + '<td class="num topics_year' + (a.year && a.year < recent ? ' old' : '') + '">' + (a.year ? esc(String(a.year)) : "") + '</td></tr>';
         });
         results.innerHTML = html + '</table>';
-        set_page_head(t.name + ": top authors and researchers | pubScan", "Top researchers in " + t.name + ": the authors publishing most on the topic, ranked by number of publications, out of "
+        set_page_head(t.name + ": top authors, researchers and scientific discovery | pubScan", "Top researchers and scientific discovery in " + t.name + ": the authors publishing most on the topic, ranked by number of publications, out of "
             + format_count(t.n_authors) + " researchers and " + format_count(t.n_pubs) + " publications. Open their co-authorship networks on pubScan.", topic_url(t.name, ""));
         document.getElementById("div_graph_title").innerHTML = graph_title_html(t.name, "top authors" + (since ? " (active since " + since + ")" : ""));
         if (!handling_popstate) {

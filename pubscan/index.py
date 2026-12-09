@@ -811,8 +811,8 @@ class TableClass():
             terms = TOPICS.suggest(name, limit=20, max_tokens=MAX_SUGGEST_TOKENS) if TOPICS is not None and name else []
             term = next((t for t in terms if t.get("exact")), None)
             if term:
-                head = {"title": f"{term['name']}: top authors and researchers | pubScan",
-                        "description": f"Top researchers in {term['name']} ({pages_module.topic_kind_label(term)}): the authors publishing most on the topic, ranked by number of "
+                head = {"title": f"{term['name']}: top authors, researchers and scientific discovery | pubScan",
+                        "description": f"Top researchers and scientific discovery in {term['name']} ({pages_module.topic_kind_label(term)}): the authors publishing most on the topic, ranked by number of "
                                        f"publications, out of {term['n_authors']:,} researchers and {term['n_pubs']:,} publications. Open their co-authorship networks on pubScan.",
                         "url": SITE_URL + pages_module.topic_path(term["name"])}
                 if not self.pars.get("since"):   # the list of an "active since" address is fetched by the page

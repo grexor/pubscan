@@ -2,8 +2,9 @@
 
 usage: python sitemap.py [graph folder [topics folder [output folder]]]      (defaults: graph topics ../web)
 
-Listed are the start page, the page /find-collaborators, the list of every topic and subfield (/topic/<Name>), and the network of the authors
-of the TOP authors publishing most on each topic (/<Name>_<ORCID>, the address the page itself
+Listed are the start page, the page /find-collaborators, the list of every topic and subfield (/topic/<Name>), the
+list of every keyword with at least KEYWORD_AUTHORS authors (the same address; sitemap_keywords_<n>.xml), and the
+network of the TOP authors publishing most on each topic or subfield (/<Name>_<ORCID>, the address the page itself
 uses). Hidden authors (hidden_authors.tab) are left out. A sitemap file holds at most 50,000 addresses, so the
 authors are spread over several files; sitemap.xml is the index of all of them and is what robots.txt names.
 """
@@ -22,6 +23,7 @@ out_dir = sys.argv[3] if len(sys.argv) > 3 else os.path.join(os.path.dirname(os.
 SITE = "https://pubscan.org"
 TOP = 10                   # authors per topic (a network is drawn by scripts, so a search engine sees little on
                            # an author's address: a short list of well-linked authors rather than every author)
+KEYWORD_AUTHORS = 100      # a keyword with fewer authors is not listed (a short list says little)
 PER_FILE = 45_000
 HIDDEN = os.environ.get("HIDDEN") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "hidden_authors.tab")
 
@@ -59,6 +61,13 @@ for t, rec in enumerate(terms):
         if a not in seen:
             seen.add(a)
             authors.append(a)
+listed = {url.lower() for url in topic_urls}          # a keyword named like a topic shares its address
+keyword_urls = []
+for rec in sorted((r for r in terms if r["kind"] == "keyword" and r["n_authors"] >= KEYWORD_AUTHORS), key=lambda r: -r["n_authors"]):
+    url = address("topic", rec["name"])
+    if url.lower() not in listed:
+        listed.add(url.lower())
+        keyword_urls.append(url)
 author_urls = []
 for a in authors:
     orcid = orcids[a].decode("utf-8")
@@ -82,6 +91,9 @@ for old in os.listdir(out_dir):                      # files of an earlier, long
         os.remove(os.path.join(out_dir, old))
 files = ["sitemap_topics.xml"]
 write(files[0], [SITE + "/", SITE + "/find-collaborators"] + topic_urls)
+for k in range(0, len(keyword_urls), PER_FILE):
+    files.append(f"sitemap_keywords_{k // PER_FILE + 1}.xml")
+    write(files[-1], keyword_urls[k:k + PER_FILE])
 for k in range(0, len(author_urls), PER_FILE):
     files.append(f"sitemap_authors_{k // PER_FILE + 1}.xml")
     write(files[-1], author_urls[k:k + PER_FILE])
@@ -91,4 +103,4 @@ with open(os.path.join(out_dir, "sitemap.xml.tmp"), "w", encoding="utf-8") as f:
         f.write(f"<sitemap><loc>{SITE}/{name}</loc><lastmod>{today}</lastmod></sitemap>\n")
     f.write("</sitemapindex>\n")
 os.replace(os.path.join(out_dir, "sitemap.xml.tmp"), os.path.join(out_dir, "sitemap.xml"))
-print(f"Sitemap written to {out_dir}: {len(topic_urls):,} topic lists and {len(author_urls):,} author networks in {len(files)} files, {time.time() - t0:.0f}s")
+print(f"Sitemap written to {out_dir}: {len(topic_urls):,} topic lists, {len(keyword_urls):,} keyword lists and {len(author_urls):,} author networks in {len(files)} files, {time.time() - t0:.0f}s")

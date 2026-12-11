@@ -376,7 +376,7 @@ def render(nodes, edges, center_id, name, affiliation=None, n_publications=0, n_
             draw.text((x, y), line, font=f, fill=color)
             y += height
         y += gap
-    draw.text((x, (HEIGHT - 50 - 22) * S), "pubscan.org", font=font(22 * S), fill="#8a9099")
+    draw.text((x, (HEIGHT - 50 - 22) * S), "pubscan.org  ·  scientific discovery", font=font(22 * S), fill="#8a9099")
 
     return encode(image.resize((WIDTH, HEIGHT), Image.LANCZOS))
 

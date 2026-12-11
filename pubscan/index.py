@@ -830,9 +830,9 @@ class TableClass():
                     name = GRAPH.name(aid)
                     affiliation = GRAPH.affiliation(aid)
                     place = f" ({affiliation[0]})" if affiliation else ""
-                    head = {"title": f"{name}: co-authorship network, papers and scientific collaboration network | pubScan",
+                    head = {"title": f"{name}: co-authorship network, papers and collaborators | pubScan scientific discovery",
                             "description": f"The collaboration network of {name}{place}: {n:,} publication{'s' if n != 1 else ''}, co-authors and collaborators, "
-                                           f"with their clusters, topics and joint papers. An interactive co-authorship network (research network, publication network) from OpenAlex and ORCID data, on pubScan.",
+                                           f"with their clusters, topics and joint papers. An interactive co-authorship network (research network, publication network) from OpenAlex and ORCID data, on pubScan, a scientific discovery tool.",
                             "url": SITE_URL + pages_module.author_path(name, GRAPH.orcid(aid))}
                     shown = pubs[:MAX_PUBS_PER_AUTHOR].tolist()
                     coauthors, n_coauthors = self.top_coauthors(aid, MAX_PAGE_COAUTHORS)

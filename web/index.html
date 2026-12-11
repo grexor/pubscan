@@ -952,6 +952,28 @@
     }
     let current_layout = null;  // layout of the network on screen (network_layout()), with its simulation for dragging
 
+    // When the room of the network changes its size, the network is fitted again, as long as the visitor has not zoomed
+    // or moved the view. On a phone a network is drawn while the keyboard is still open (the search box was in use):
+    // the room is a strip then, and when the keyboard closes the network would stay as it was fitted to that strip,
+    // too large and off the middle. Turning the phone and resizing a window are covered the same way.
+    // The layout itself is made for the shape of the room (wide or tall): when that shape has changed a lot and the
+    // network has not been used at all (no click either), it is laid out again; otherwise only the view is fitted.
+    let view_touched = false, network_used = false, drawn_aspect = 0;
+    if (typeof ResizeObserver !== "undefined") {
+        let refit = null;
+        new ResizeObserver(function () {
+            clearTimeout(refit);
+            refit = setTimeout(function () {
+                if (!globalThis.my_network || view_touched) return;
+                const room = document.getElementById("mynetwork");
+                if (!room.clientWidth || !room.clientHeight) return;     // not shown (a phone shows the publications instead): nothing to fit
+                const area = network_area(), aspect = area.width / area.height;
+                if (!network_used && drawn_aspect && Math.abs(Math.log(aspect / drawn_aspect)) > 0.25) draw();
+                else fit_network();
+            }, 120);
+        }).observe(document.getElementById("mynetwork"));
+    }
+
     // Show the whole network, labels included, in the free part of the canvas
     function fit_network() {
         if (!globalThis.my_network) {
@@ -1060,6 +1082,13 @@
         globalThis.my_network = my_network;
         fit_network();
         update_network_controls();
+        // the view is the fitted one until the visitor zooms or moves it (see the observer of the canvas size below)
+        view_touched = false;
+        network_used = false;
+        drawn_aspect = area.width / area.height;
+        my_network.on("click", function () { network_used = true; });
+        my_network.on("zoom", function () { view_touched = true; });
+        my_network.on("dragEnd", function (params) { if (!params.nodes || !params.nodes.length) view_touched = true; });
 
         // the round button at the bottom left does what "Center" in the menu does. (It is vis-network's "zoom extends"
         // button, whose own handler fits the network into the whole canvas, also under an open side panel; a copy
@@ -2324,6 +2353,10 @@
     body:has(#div_splash.splash_mobile_div:not(.hidden)) #div_bottom_mobile { display: none !important; }
     #div_splash.splash_mobile_div { bottom: 0; }
     body.searching #div_bottom_mobile { display: none !important; }
+    /* the network, the publication list and a topic list end where the blue bar begins (it is 50 px high: without
+       this they end 27 px above the bottom, the height of the line of a desktop window, and their last 23 px lie
+       under the bar: the lowest nodes of a network were hidden) */
+    html.phone { --foot: 50px; }
     /* the text of the bar stays on one line: it scales with the width of the screen, and a long line ends in "..." */
     #div_bottom_mobile_label { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: clamp(12px, 3.6vw, 15px); padding-right: 14px !important; box-sizing: border-box; }
     /* the pubScan notice (shown until a network is on screen) is longer and must be read whole, with its links: smaller letters */

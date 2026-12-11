@@ -43,6 +43,7 @@ class Topics:
         if self.has_author_layout:
             for name in self.AUTHOR_FILES:
                 setattr(self, name, np.load(os.path.join(folder, name + ".npy"), mmap_mode="r"))
+        self._is_topic = None                                          # per term: is it a topic (see topic_profile)
         self._places = {}                                              # (term, author) -> place on the term's list (see _place)
         self.over = {}                                                 # format 3: counts of 255 or more, by array name
         if self.packed:
@@ -207,7 +208,42 @@ class Topics:
         hit = np.flatnonzero(self._ids(self.term_authors[lo:hi]) == a)
         return int(hit[0]) + 1 if hit.size else None
 
+    def _first_below(self, stored, lo, hi, value):
+        """First place in [lo, hi) of a piece that is sorted from the largest value down whose value is below `value`
+        (hi when there is none); a few single values are read, not the piece."""
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if int(stored[mid]) < value:
+                hi = mid
+            else:
+                lo = mid + 1
+        return lo
+
+    def authors_near(self, t, count, limit):
+        """(author ids, publication counts) of the authors of term t who have about `count` publications on it:
+        between a quarter of it and four times as many. Of more than `limit` such authors, the `limit` around those
+        with exactly `count` are returned. The list of a term is sorted by count, so only that part of it is read."""
+        lo, hi = int(self.term_off[t]), int(self.term_off[t + 1])
+        stored = self.term_counts
+        top = 255 if self.packed else 1 << 30          # format 3 stores 255 for every count of 255 or more
+        start = lo if 4 * count >= top else self._first_below(stored, lo, hi, 4 * count + 1)
+        end = self._first_below(stored, start, hi, min(max(1, (count + 3) // 4), top))
+        if end - start > limit:
+            a = self._first_below(stored, start, end, min(count + 1, top))
+            b = self._first_below(stored, a, end, min(count, top))
+            start = max(start, min((a + b) // 2 - limit // 2, end - limit))
+            end = start + limit
+        return self._ids(self.term_authors[start:end]), self._counts("term_counts", self.term_counts[start:end], start)
+
     # ---- terms of an author
+    def topic_profile(self, a):
+        """(term ids, publication counts) of the topics of author a (kind "topic": without subfields and keywords)."""
+        if self._is_topic is None:
+            self._is_topic = np.array([rec["kind"] == "topic" for rec in self.terms], dtype=bool)
+        ids, counts, _ = self.author_terms_of(a)
+        keep = self._is_topic[ids]
+        return ids[keep], counts[keep]
+
     def author_terms_of(self, a):
         """(term ids, publication counts, newest years) of author a, strongest term first;
         empty when the author layout was not built."""

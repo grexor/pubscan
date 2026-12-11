@@ -33,10 +33,12 @@ try:
     from pubscan import graph as graph_module
     from pubscan import topics as topics_module
     from pubscan import pages as pages_module
+    from pubscan import comments as comments_module
 except ImportError: # running outside the package (tests): same folder
     import graph as graph_module
     import topics as topics_module
     import pages as pages_module
+    import comments as comments_module
 try:      # the share picture of an author (card.py) needs Pillow; without it the pages keep the picture of the site
     try:
         from pubscan import card as card_module
@@ -72,8 +74,13 @@ MAX_TOPIC_SEARCH = 300           # topics and subfields returned for a text (top
 MAX_KEYWORD_SEARCH = 200         # ... and keywords, those with the most publications
 DONATE_PLACES = ("banner", "footer", "about", "end")   # where on the page a donation link was clicked (donate_click, place=; for the search log)
 START_FROM = ("direct", "site", "author", "topic", "start", "back", "reload")   # where a view of the start page came from (start_view, from=; for the search log)
-START_PARTS = ("topics", "about", "list")   # the part of the start page that was asked for (start_view, part=)
+START_PARTS = ("topics", "about", "list", "comments")   # the part of the start page that was asked for (start_view, part=)
 TOPIC_SOURCES = ("chip", "panel", "browse", "search")   # where on the page a topic list was opened from (topic_authors, from=; for the search log)
+USE_EVENTS = ("node", "edge", "open", "double", "similar", "coauthor", "pub", "list", "share")   # what a visitor did on the page of a network (action use, what=; for the search log)
+SIMILAR_TOPICS = 8               # similar researchers (similar_authors): the main topics of the author that are compared ...
+SIMILAR_PER_TOPIC = 20000        # ... the authors read for each of them at most (those with about as many publications on it) ...
+SIMILAR_FINALISTS = 60           # ... the best of them, whose whole topic profile is compared with the author's ...
+SIMILAR_AUTHORS = 8              # ... and the number of researchers returned
 MAX_CARD_FILES = 20000           # share pictures kept on disk (action card; about 100 kB each); the oldest go first
 # The programs that fetch a page to show a preview of a link somebody shares (by their User-Agent). Only for them and
 # for browsers a share picture is drawn; other crawlers follow og:image as well (150 pictures a minute within
@@ -336,6 +343,9 @@ cards = Cards(os.environ.get("pubscan_cards") or (os.path.join(DATA_DIR, "cards"
 
 likes = Likes(os.environ.get("pubscan_likes") or (os.path.join(DATA_DIR, "likes.tab") if DATA_DIR else None))
 
+# the comments of visitors at the bottom of the start page (comments.py): kept next to the data like the likes
+comments = comments_module.Comments(os.environ.get("pubscan_comments") or (os.path.join(DATA_DIR, "comments.tab") if DATA_DIR else None))
+
 def client_ip(environ):
     """Client address for logs and limits. The host reverse proxy appends the real address as the
     last X-Forwarded-For entry (anything before it was sent by the client and is not trusted)."""
@@ -403,9 +413,13 @@ class TableClass():
         "topic_index": ("topic_index", True),
         "topic_search": ("topic_search", True),
         "author_topics": ("author_topics", True),
+        "similar_authors": ("similar_authors", True),
+        "use": ("use", True),
         "get_likes": ("get_likes", True),
         "like": ("like", True),
         "unlike": ("like", True),
+        "get_comments": ("get_comments", True),
+        "comment": ("comment", True),
         "donate_click": ("donate_click", True),
         "start_view": ("start_view", True),
         "page": ("page", "html"),
@@ -476,7 +490,7 @@ class TableClass():
             headers.append(('Cache-Control', 'no-cache'))   # as for the static page: browsers ask before reusing a copy
         if is_json == "png":
             headers.append(('Cache-Control', 'public, max-age=86400'))   # the sites that show link previews keep their own copy anyway
-        if action in ("get_likes", "like", "unlike", "donate_click", "start_view"):
+        if action in ("get_likes", "like", "unlike", "donate_click", "start_view", "use", "get_comments", "comment"):
             headers.append(('Cache-Control', 'no-store'))
 
         if method == "HEAD": # headers only, no work
@@ -528,6 +542,17 @@ class TableClass():
         self.logme("pubscan donate: " + (place if place in DONATE_PLACES else "other"))
         return [self.return_string('{"ok": true}\n')]
 
+    def use(self):
+        """What a visitor did on the page of a network: written to the search log as "pubscan use: <what>", nothing
+        else is kept (no author, no publication). what: node, edge (a click on a co-author or on a link of the
+        network), open (the button "Open the network of ..." of a selected co-author), double (a double click on a
+        co-author, which opens the network too), similar (a click on a similar researcher), coauthor (a click in the
+        list of co-authors), pub (a click on a publication), list (phone: the list of publications opened), share.
+        Counted per day they show which parts of the page are used."""
+        what = self.pars.get("what", "")
+        self.logme("pubscan use: " + (what if what in USE_EVENTS else "other"))
+        return [self.return_string('{"ok": true}\n')]
+
     def start_view(self):
         """A view of the start page: written to the search log as "pubscan start: <from>[ <part>]", nothing else is
         kept. The page sends it when the start page is shown: from says where the visitor came from (direct = address
@@ -559,6 +584,33 @@ class TableClass():
         except (OSError, TypeError) as e:
             self.log(f"like not stored: {e}")
             state = likes.state(who)
+        return [self.return_string(json.dumps(state) + "\n")]
+
+    def get_comments(self):
+        """The comments shown at the bottom of the start page, newest first, and the comments of this browser that
+        still wait to be released."""
+        return [self.return_string(json.dumps(comments.state(self.like_id())) + "\n")]
+
+    def comment(self):
+        """A comment written on the start page (name, text): stored in comments.tab (comments.py), written to the
+        search log as "pubscan comment: <id>". Like a like, only the page's own script can send it (header
+        X-Pubscan-Comment, the browser's id), and crawlers and scripts are refused. An answer {"refused": reason}
+        tells the visitor why a comment was not taken."""
+        if self.environ.get("HTTP_X_PUBSCAN_COMMENT") != "1":
+            raise BadRequest("comments are written on the start page")
+        who = self.like_id()
+        if not who:
+            raise BadRequest("the comment carries no browser id")
+        if crawler_name(self.environ.get("HTTP_USER_AGENT", "")):
+            raise BadRequest("comments are written on the start page")
+        try:
+            number, state = comments.add(who, self.pars.get("name", ""), self.pars.get("text", ""), self.ip)
+            self.logme(f"pubscan comment: {number}")
+        except comments_module.Refused as e:
+            state = dict(comments.state(who), refused=str(e))
+        except (OSError, TypeError) as e:
+            self.log(f"comment not stored: {e}")
+            state = dict(comments.state(who), refused="the comment could not be stored, please try again later")
         return [self.return_string(json.dumps(state) + "\n")]
 
     def get_update_date(self):
@@ -1108,6 +1160,71 @@ class TableClass():
         limit = min(max(int(limit), 1), MAX_AUTHOR_TOPICS) if limit.isdigit() else MAX_AUTHOR_TOPICS
         n_total, result = self.author_topic_list(aid, kind, year_from, limit)
         return [self.return_string(json.dumps({"author": {"orcid": GRAPH.orcid(aid), "name": GRAPH.name(aid)}, "n_total": n_total, "topics": result}) + "\n")]
+
+    def similar_authors(self):
+        """Researchers who publish on the same topics as an author, in similar proportions, and who are not co-authors:
+        {"author": {"orcid", "name"}, "similar": [{"orcid", "name", "n", "aff", "cc", "aff_year", "topics": [names]}, ...]},
+        the most similar first, at most SIMILAR_AUTHORS. n: publications; topics: the main shared topics (three at most)."""
+        if TOPICS is None or not TOPICS.has_author_layout:
+            raise BadRequest("topics per author are not available on this server")
+        orcid = self.parse_orcid("author")
+        aid = GRAPH.lookup(orcid)
+        if aid is None or aid in GRAPH.hidden:
+            return [self.return_string(json.dumps({"author": {"orcid": orcid, "name": ""}, "similar": []}) + "\n")]
+        similar = []
+        for b, shared in self.similar_list(aid):
+            record = {"orcid": GRAPH.orcid(b), "name": GRAPH.name(b), "n": int(GRAPH.pubs(b).shape[0]), "topics": [TOPICS.terms[t]["name"] for t in shared]}
+            affiliation = GRAPH.affiliation(b)
+            if affiliation:
+                record["aff"], record["cc"], record["aff_year"] = affiliation
+            similar.append(record)
+        return [self.return_string(json.dumps({"author": {"orcid": GRAPH.orcid(aid), "name": GRAPH.name(aid)}, "similar": similar}) + "\n")]
+
+    def similar_list(self, aid, limit=SIMILAR_AUTHORS):
+        """[(author id, ids of the main shared topics), ...]: the authors whose topic profile is the most similar to
+        that of author aid, without the hidden authors and without the co-authors of aid.
+        1. Candidates: for each of the SIMILAR_TOPICS main topics of the author, the authors with about as many
+           publications on it (Topics.authors_near); a candidate scores min(c, c')^2 / max(c, c') per topic, c and c'
+           being the publications of the two on the topic (c for the same number, less the further they are apart).
+        2. For the SIMILAR_FINALISTS best candidates all topics are read and compared with all topics of the author:
+           sum of the smaller counts / sum of the larger counts (1 = the same publications per topic, 0 = no topic
+           in common). So somebody is similar who works on the same mix of topics, at a similar scale.
+        3. Who shares a publication with the author is left out: those are in the network already."""
+        ids, counts = TOPICS.topic_profile(aid)
+        if ids.shape[0] == 0:
+            return []
+        main = np.argsort(-counts, kind="stable")[:SIMILAR_TOPICS]
+        candidates, scores = [], []
+        for t, c in zip(ids[main].tolist(), counts[main].tolist()):
+            b, bc = TOPICS.authors_near(t, c, SIMILAR_PER_TOPIC)
+            candidates.append(b)
+            scores.append(np.minimum(bc, c) ** 2 / np.maximum(bc, c))
+        authors, place = np.unique(np.concatenate(candidates), return_inverse=True)
+        score = np.bincount(place, weights=np.concatenate(scores), minlength=authors.shape[0])
+        score[authors == aid] = 0
+        mine = dict(zip(ids.tolist(), counts.tolist()))
+        total = float(counts.sum())
+        ranked = []
+        for i in np.argsort(-score, kind="stable")[:SIMILAR_FINALISTS].tolist():
+            b = int(authors[i])
+            if score[i] <= 0 or b in GRAPH.hidden:
+                continue
+            their_ids, their_counts = TOPICS.topic_profile(b)
+            theirs = dict(zip(their_ids.tolist(), their_counts.tolist()))
+            shared = {t: min(c, theirs[t]) for t, c in mine.items() if t in theirs}
+            smaller = float(sum(shared.values()))
+            if smaller > 0:
+                ranked.append((smaller / (total + float(their_counts.sum()) - smaller), b, sorted(shared, key=lambda t: -shared[t])[:3]))
+        ranked.sort(key=lambda r: -r[0])
+        result = []
+        my_pubs = GRAPH.pubs(aid)
+        for _, b, shared in ranked:
+            if np.intersect1d(my_pubs, GRAPH.pubs(b)).shape[0]:      # a co-author
+                continue
+            result.append((b, shared))
+            if len(result) == limit:
+                break
+        return result
 
     def author_topic_list(self, aid, kind="", year_from=None, limit=MAX_AUTHOR_TOPICS):
         """(number of terms, the first limit of them as the records of author_topics) for an author id."""

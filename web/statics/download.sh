@@ -10,9 +10,6 @@ wget -q -O js/vis-network.min.js \
 wget -q -O js/d3-force-3.js \
   "https://cdn.jsdelivr.net/combine/npm/d3-dispatch@3.0.1/dist/d3-dispatch.min.js,npm/d3-quadtree@3.0.1/dist/d3-quadtree.min.js,npm/d3-timer@3.0.1/dist/d3-timer.min.js,npm/d3-force@3.0.0/dist/d3-force.min.js"
 
-wget -q -O js/tailwindcss-browser-4.js \
-  https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4
-
 wget -q -O js/autoComplete.min.js \
   https://cdn.jsdelivr.net/npm/@tarekraafat/autocomplete.js@10.2.9/dist/autoComplete.min.js
 
@@ -21,9 +18,6 @@ wget -q -O js/popper-core-2.js \
 
 wget -q -O js/tippy-6.js \
   https://unpkg.com/tippy.js@6
-
-wget -q -O js/buttons.js \
-  https://buttons.github.io/buttons.js
 
 wget -q -O css/tippy.css \
   https://unpkg.com/tippy.js@6/dist/tippy.css

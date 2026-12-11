@@ -37,6 +37,7 @@ This summary does not replace the License.
 
 ## Other material
 
-The libraries that `web/statics/download.sh` fetches (among them vis-network, d3-force, jQuery, Tailwind CSS,
-autoComplete.js, Popper, Tippy.js and Font Awesome Free) are the work of their authors and keep their own licences.
+The libraries that `web/statics/download.sh` fetches (among them vis-network, d3-force, jQuery, autoComplete.js,
+Popper, Tippy.js and Font Awesome Free) are the work of their authors and keep their own licences. So do the base
+rules of Tailwind CSS (MIT License) at the top of `web/pubscan.css`.
 The publication data come from OpenAlex, which releases them under CC0.

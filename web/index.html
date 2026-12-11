@@ -27,7 +27,7 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 
-    <link rel="stylesheet" href="pubscan.css?v=202611301">
+    <link rel="stylesheet" href="pubscan.css?v=202612112">
     <link rel="stylesheet" href="statics/fa/css/all.min.css">
     <link rel="stylesheet" href="statics/css/tippy.css">
 
@@ -35,11 +35,9 @@
     <script src="statics/js/vis-network.min.js"></script>
     <script src="statics/js/d3-force-3.js"></script>
     <script src="pubscan_layout.js?v=202611225"></script>
-    <script src="statics/js/tailwindcss-browser-4.js"></script>
     <script src="statics/js/autoComplete.min.js"></script>
     <script src="statics/js/popper-core-2.js"></script>
     <script src="statics/js/tippy-6.js"></script>
-    <script async defer src="statics/js/buttons.js"></script>
 
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 
@@ -92,7 +90,7 @@
         .header_tagline { text-align: left; padding: 2px; flex-shrink: 0; min-width: 0; }
         #div_top:has(.graph_title:not(:empty)) .header_tagline { flex-shrink: 100; }    /* with a page title in the header, the tagline gives way first */
         #toptop_right_menu { margin-left: auto; }     /* at the right edge, also when nothing between it and the tagline grows */
-        /* right side of the header: star button, Feedback, Share Network at equal distances */
+        /* right side of the header: Leave a comment, Like, Feedback, Share Network at equal distances */
         .header_actions { display: flex; align-items: center; justify-content: flex-end; gap: 22px; height: 28px; box-sizing: border-box; padding-left: 3px;
             color: aliceblue; font-size: 15px; white-space: nowrap; }
         .header_actions a.links { display: inline-flex; align-items: center; line-height: 1; }
@@ -101,7 +99,6 @@
         #btn_home:hover { background: rgba(255, 255, 255, 0.16); }
         html.phone #btn_home { margin: 0 4px 0 0; padding: 5px 6px; }
         .header_actions a.links i { margin-right: 7px; font-size: 14px; }
-        /* the star button is drawn a tenth larger; it grows to the left, so its right edge keeps the distance */
         /* the like: a heart, the word and the number of likes; red and filled once given, a second click takes it back */
         #btn_like #like_count { margin-left: 6px; padding: 1px 7px; border-radius: 9px; background: rgba(255, 255, 255, 0.22); font-size: 13px; }
         #btn_like #like_count:empty { display: none; }
@@ -118,7 +115,13 @@
         @media (max-width: 340px) { html.phone #div_top:has(.graph_title:not(:empty)) #like_count { display: none; } }
         @media (max-width: 1150px) { #btn_like #like_label { display: none; } #btn_like #like_count { margin-left: 0; } }     /* narrower windows: heart and number */
         @media (max-width: 1050px) { .header_actions .share_long { display: none; } }
-        #btn_github_stars { display: inline-flex; align-items: center; line-height: 1; transform: scale(1.1); transform-origin: right center; }
+        /* "Leave a comment": a pill like the home button, it leads to the comments at the end of the start page */
+        .header_actions a#btn_comment { padding: 5px 12px 5px 11px; border: 1px solid rgba(255, 255, 255, 0.55); border-radius: 14px; font-size: 13.5px; background: rgba(255, 255, 255, 0.08); transition: background 0.15s; }
+        .header_actions a#btn_comment:hover { background: rgba(255, 255, 255, 0.22); }
+        .header_actions a#btn_comment i { font-size: 13px; margin-right: 6px; }
+        #btn_comment .comment_short { display: none; }
+        @media (max-width: 1250px) { #btn_comment .comment_long { display: none; } #btn_comment .comment_short { display: inline; } }
+        html.phone #btn_comment { display: none; }    /* phones: the link at the end of the start page */
         /* menu of the network bar: with less room first "Center" and "Log", then all buttons show their icon only */
         @media (max-width: 1509px) { #mene_right_2 .menu_label_last { display: none; } }
         @media (max-width: 1365px) { #mene_right_2 .menu_label { display: none; } #mene_right_2 .links2 { padding-left: 2px; padding-right: 2px; } }
@@ -168,10 +171,9 @@
             <!-- ssr:title --><div id="div_graph_title" class="graph_title"></div><!-- /ssr:title -->
 
             <div style="text-align: right; padding: 2px; padding-right: 15px; flex-shrink: 0; overflow: hidden;" id="toptop_right_menu">
-                <!-- the three items stand at equal distances (styles: .header_actions). Fixed height and vertical centering:
-                     the GitHub star button is drawn later by its script and must not move anything -->
+                <!-- the items stand at equal distances (styles: .header_actions), with a fixed height and centered vertically -->
                 <div class="header_actions">
-                    <span id="btn_github_stars"><a class="github-button" href="https://github.com/grexor/pubscan" data-icon="octicon-star" data-size="medium" data-show-count="true" aria-label="Star pubScan on GitHub">pubScan</a></span>
+                    <a id="btn_comment" href="https://pubscan.org/#comments" onclick="return header_comment();" class="links" title="Leave us a comment: it is shown on the start page"><i class="far fa-comment"></i><span class="comment_long">Leave a comment</span><span class="comment_short">Comment</span></a>
                     <a id="btn_like" href="javascript:void(0)" onclick="return like_pubscan();" class="links" title="Like pubScan"><i class="far fa-heart"></i><span id="like_label">Like</span><span id="like_count"></span></a>
                     <a id="btn_feedback" href="https://github.com/grexor/pubscan/issues/new" onclick="return open_feedback();" class="links" title="An idea, a problem, a correction: let us know"><i class="far fa-comment-dots"></i>Feedback</a>
                     <a id=btn_share href='javascript:url_to_clip();' class="links" title="Copy the address of this page"><i class="fas fa-share-alt"></i><span class="share_word">Share</span><span class="share_long">&nbsp;Network</span></a>
@@ -186,7 +188,7 @@
         
         <div style="text-align: left; padding: 2px; z-index: 1000;">
             <div id="div_search_input" style="padding-left: 0px; z-index: 1000; position: relative;">
-                <input id="autoComplete" placeholder="Author name or topic..." autocomplete="off"/>
+                <input id="autoComplete" type="text" name="pubscan-search" placeholder="Author name or topic..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" data-form-type="other" data-lpignore="true" data-1p-ignore aria-label="Search a researcher, an ORCID iD or a topic"/>
                 <button id="btnm_clear" class="hidden" type="button" title="Clear the search" aria-label="Clear the search" style="position: absolute; right: 23px; top: 9px; cursor: pointer; color: #aaa; font-size: 14px;">
                     <i class="fas fa-times"></i>
                 </button>
@@ -255,18 +257,19 @@
 </div>
 
     <div id="mynetwork" tabindex="0"></div>
+    <!-- phone: the way to the network of the selected co-author (open_float) -->
+    <a id="open_net_float" class="pub_open_link hidden" href="/"><i class="fas fa-project-diagram"></i><span></span></a>
 
+    <!-- the line at the bottom of the window, under a network or a list (the start page has its own footer, .ab_footer) -->
     <div id="div_bottom">
         <div class="bottom_row">
             <div class="bottom_notice">
                 <!-- the pubScan notice: it must stay visible in every copy and modified version (NOTICE.md) -->
-                <a href='https://pubscan.org' id="link_changelog" title="What's new: the change log" onclick="return open_changelog();">pubScan v3.5</a> &copy; 2025&ndash;2026 <a href='https://grexor.github.io' target=_grexor>Gregor Rot</a>, Open Source (<a href='https://www.gnu.org/licenses/agpl-3.0.html' target='_agpl' title='Free software under the GNU Affero General Public License, version 3, without any warranty'>AGPL-3.0</a>) at <a href='https://github.com/grexor/pubscan' target='_pubscan_github'>GitHub</a><br>
-                <div class="bottom_links"><span class="foot_opt">Like it? </span>Follow on <a href='https://bsky.app/profile/grexor.bsky.social' target=_bluesky>Bluesky</a><span class="foot_sep">&middot;</span><a href='https://github.com/grexor/pubscan' target='_pubscan_github'>Star on GitHub</a><span class="foot_sep">&middot;</span><a href='https://buy.stripe.com/cNi6oI2ON1Sb1II0O0e3e01' target='_blank' rel='noopener' title='pubScan is free: a contribution supports its further development'>Support pubScan</a><span class="foot_opt"><span class="foot_sep">&middot;</span><a href="https://github.com/grexor/pubscan/issues/new" onclick="return open_feedback();">Give feedback</a></span></div>
+                <a href='https://pubscan.org' id="link_changelog" title="What's new: the change log" onclick="return open_changelog();">pubScan v3.5</a> &copy; 2025&ndash;2026 <a href='https://grexor.github.io' target=_grexor>Gregor Rot</a><span class="foot_opt"><span class="foot_sep">&middot;</span>Open Source (<a href='https://www.gnu.org/licenses/agpl-3.0.html' target='_agpl' title='Free software under the GNU Affero General Public License, version 3, without any warranty'>AGPL-3.0</a>) at <a href='https://github.com/grexor/pubscan' target='_pubscan_github'>GitHub</a></span>
             </div>
             <div class="bottom_disclaimer">
-                Data from <a href="https://openalex.org" target=_new>OpenAlex</a>, shown as it is: no guarantee of accuracy, completeness or timeliness, and no liability for errors or for outcomes of its use.
-                <!-- date of the OpenAlex data, in small print -->
-                <div id="div_update" style="font-size: 10px; line-height: 12px; color: #bbbbbb;"></div>
+                <!-- date of the OpenAlex data (get_update_date) and the disclaimer in short: the full sentence is the tooltip and stands in the footer of the start page -->
+                <span id="div_update" class="data_release"></span><span class="foot_data"><span class="foot_sep">&middot;</span><a href="https://pubscan.org/#about" title="Data from OpenAlex, shown as it is: no guarantee of accuracy, completeness or timeliness, and no liability for errors or for outcomes of its use.">Data from OpenAlex, shown as it is, without guarantee</a></span>
             </div>
         </div>
     </div>
@@ -368,11 +371,87 @@
             const report = node && node.id ? '<div class="pub_report"><a href="' + esc(feedback_url("data", node)) + '" target="_blank" rel="noopener" title="A publication that is not by this author, or another error: report it (opens a prepared note on GitHub)"><i class="far fa-flag"></i>Report an error</a></div>' : "";
             const chips = node && node.id ? '<div class="pub_chips" data-orcid="' + esc(node.id) + '">' + (topic_chips_cache[String(node.id).toUpperCase()] || "") + '</div>' : "";
             if (node && node.id) load_topic_chips(node.id);
+            // a selected co-author: the way to the network of that person (a double click on the disc does the same)
+            const open = node && node.id && String(node.id).toUpperCase() !== String(current_center).toUpperCase()
+                ? '<div class="pub_open"><a class="pub_open_link" href="' + esc(author_href(node.label, node.id)) + '" data-query="' + esc(node.label + " " + node.id) + '" title="Show the co-authorship network of ' + esc(node.label) + '">'
+                    + '<i class="fas fa-project-diagram"></i><span>Open the network of ' + esc(node.label) + '</span></a></div>' : "";
+            const similar = node && node.id ? '<div class="pub_similar" data-orcid="' + esc(node.id) + '">' + (typeof similar_cache[String(node.id).toUpperCase()] === "string" ? similar_cache[String(node.id).toUpperCase()] : "") + '</div>' : "";
+            if (node && node.id) load_similar(node.id);
             // the ways on from here: most visitors arrive on the page of one author and have not seen the start page
             const onward = '<div class="pub_onward"><a href="https://pubscan.org/"><i class="fas fa-search"></i>Search another researcher</a>'
                 + '<a href="https://pubscan.org/#topics"><i class="fas fa-tags"></i>Browse topics</a>'
                 + '<a href="https://pubscan.org/#about"><i class="fas fa-info-circle"></i>About pubScan</a></div>';
-            return affiliation + chips + report + onward + "<br>";
+            return affiliation + open + chips + report + similar + onward + "<br>";
+        }
+
+        // ---- what a visitor does on the page of a network is noted in the server's log ("pubscan use: node"): node,
+        // edge, open (the button of a selected co-author), double (double click on a co-author), similar, coauthor
+        // (the list of co-authors), pub (a publication), list (phone: the publication list), share. Nothing else is sent.
+        function note_use(what) {
+            fetch("/gw/index.py?action=use&what=" + what, {keepalive: true}).catch(() => {});
+        }
+
+        // ---- similar researchers: people who publish on the same topics as the author, in similar proportions, and
+        // who are not co-authors (action similar_authors), under the topics in the header of the publication list.
+        // SIMILAR_SHOWN of them are listed, the others after "more". Fetched once per author. ----
+        const SIMILAR_SHOWN = 3;
+        const similar_cache = {};              // ORCID iD -> the block as HTML ("" none), or a pending request
+        function similar_html(list) {
+            if (!list || !list.length) return "";
+            const row = (a, i) => '<div class="similar_row' + (i >= SIMILAR_SHOWN ? " similar_extra" : "") + '"><a class="similar_link" href="' + esc(author_href(a.name || a.orcid, a.orcid)) + '" data-query="' + esc((a.name || a.orcid) + " " + a.orcid)
+                + '" title="' + esc((a.topics && a.topics.length ? "Shared topics: " + a.topics.join("; ") + ". " : "") + Number(a.n).toLocaleString("en-US") + " publication" + (a.n === 1 ? "" : "s") + ". Show the network.") + '">' + esc(a.name || a.orcid) + '</a>'
+                + (a.aff ? '<span class="similar_aff">' + esc(affiliation_text(a)) + '</span>' : "") + '</div>';
+            return '<div class="similar_title" title="Researchers who publish on the same topics, in similar proportions, and have no publication together with this author"><i class="fas fa-user-friends"></i>Potential new collaborators <span>same topics, not co-authors</span></div>'
+                + list.map(row).join("")
+                + (list.length > SIMILAR_SHOWN ? '<a href="#" class="similar_more">' + (list.length - SIMILAR_SHOWN) + ' more</a>' : "");
+        }
+        function show_similar(orcid) {
+            const html = similar_cache[orcid];
+            if (typeof html !== "string") return;
+            for (const box of document.querySelectorAll(".pub_similar")) if (String(box.getAttribute("data-orcid")).toUpperCase() === orcid) box.innerHTML = html;
+        }
+        function load_similar(id) {
+            const orcid = String(id).toUpperCase();
+            if (orcid in similar_cache) return;
+            similar_cache[orcid] = fetch("/gw/index.py?action=similar_authors&author=" + encodeURIComponent(orcid)).then(r => r.json())
+                .then(data => { similar_cache[orcid] = similar_html(data && data.similar); show_similar(orcid); })
+                .catch(() => { delete similar_cache[orcid]; });
+        }
+        // the network of another author, from a link of the page ("Name ORCID")
+        function open_author(query) {
+            if (typeof mobile_view !== "undefined" && mobile_view === "pub") swap_pub_mobile();   // phone: back from the publication list to the network
+            suppressSuggestions = true;
+            document.querySelector("#autoComplete").value = query;
+            update_clear_button();
+            get_author_network(query);
+            $('#mynetwork').focus();
+        }
+        document.addEventListener("click", function (e) {
+            if (!(e.target instanceof Element)) return;
+            const more = e.target.closest("a.similar_more");
+            if (more) { e.preventDefault(); more.parentNode.classList.add("similar_all"); return; }
+            const link = e.target.closest("a.pub_open_link, a.similar_link");
+            if (link) {
+                note_use(link.classList.contains("similar_link") ? "similar" : "open");
+                if (!plain_click(e)) return;       // with a modifier key: the page of the author in a new tab
+                e.preventDefault();
+                open_author(link.getAttribute("data-query"));
+                return;
+            }
+            if (e.target.closest("#div_pub table a")) note_use("pub");
+        });
+        // phone: a co-author is selected in the network, the header of the publication list is not on screen: the
+        // way to the network of that person lies over the network, above the bar at the bottom
+        function open_float(node) {
+            const link = document.getElementById("open_net_float");
+            if (!link) return;
+            const show = !!node && isMobile() && String(node.id).toUpperCase() !== String(current_center).toUpperCase();
+            if (show) {
+                link.href = author_href(node.label, node.id);
+                link.setAttribute("data-query", node.label + " " + node.id);
+                link.querySelector("span").textContent = "Open the network of " + node.label;
+            }
+            link.classList.toggle("hidden", !show);
         }
 
         // ---- topic labels of an author: the main topics (TOPIC_CHIPS of them) as links to the author lists of the
@@ -572,7 +651,7 @@
             if (!more || more.children.length || start_text_loading) return;
             start_text_loading = fetch("/").then(r => r.text()).then(text => {
                 const from = new DOMParser().parseFromString(text, "text/html").getElementById("ab_more");
-                if (from && !more.children.length) more.innerHTML = from.innerHTML;
+                if (from && !more.children.length) { more.innerHTML = from.innerHTML; load_comments(); }
             }).catch(() => {}).then(() => { start_text_loading = null; });
         }
 
@@ -1025,6 +1104,7 @@
             if (params.nodes.length > 0) {
                 const nodeId = params.nodes[0];
                 const node = globalThis.my_network.body.data.nodes.get(nodeId);
+                if (current_center != node.id) note_use("double");
                 onNodeDoubleClick(node.id, node.label);
             }
         });
@@ -1036,9 +1116,12 @@
             clickTimeout = setTimeout(() => {
                 clickTimeout = null;
                 document.getElementById("div_pub").innerHTML = "Click on a node or edge to show publication information.";
+                open_float(null);
                 if (params.nodes.length > 0) { // node click
                     const node_id = params.nodes[0];
                     const node_data = nodes_dataset.get(node_id);
+                    note_use("node");
+                    open_float(node_data);
                     const header = (n) => {
                         document.getElementById("div_pub").innerHTML = "Publications: <b>" + esc(node_data["label"]) + "</b> " + orcid_link(node_data["id"]) + " " + " (" + n + ")" + year_filter_note() + author_header_end(node_data);
                         document.getElementById("div_bottom_mobile_label").innerHTML = "Publications: <b>" + esc(node_data["label"]) + "</b> (" + n + ")";
@@ -1053,6 +1136,7 @@
                 else if (params.edges.length > 0) { // edge click
                     const edge_id = params.edges[0];
                     const edge_data = edges_dataset.get(edge_id);
+                    note_use("edge");
                     const from_label = (nodes_dataset.get(edge_data["from"]) || {})["label"] ?? edge_data["from"];
                     const to_label = (nodes_dataset.get(edge_data["to"]) || {})["label"] ?? edge_data["to"];
                     const header = (n) => {
@@ -1085,6 +1169,7 @@
             $("#div_pub").hide();
             $("#mynetwork").show();
             mobile_view = "network";
+            document.body.classList.remove("pub_view");
         }
 
       }
@@ -1128,7 +1213,7 @@
         function note_donate_click(event) {
             const link = event.target.closest ? event.target.closest('a[href^="https://buy.stripe.com/"]') : null;
             if (!link || (event.type === "auxclick" && event.button !== 1)) return;
-            const place = link.closest("#ab_donate") ? "banner" : link.closest(".bottom_links") ? "footer" : link.closest(".splash_foot") ? "end" : "about";
+            const place = link.closest("#ab_donate") ? "banner" : link.closest(".ab_footer") ? "footer" : link.closest(".splash_foot") ? "end" : "about";
             fetch("/gw/index.py?action=donate_click&place=" + place, {keepalive: true}).catch(() => {});
         }
         document.addEventListener("click", note_donate_click);
@@ -1142,6 +1227,70 @@
         function like_pubscan() {
             const undo = document.getElementById("btn_like").classList.contains("liked");   // a second click takes the like back
             fetch("/gw/index.py?action=" + (undo ? "unlike" : "like") + "&b=" + like_id(), { headers: { "X-Pubscan-Like": "1" } }).then(r => r.json()).then(show_likes).catch(() => {});
+            return false;
+        }
+
+        // Comments of visitors at the end of the start page (server: comments.py). The list holds the comments that are
+        // shown to everybody, and before them the comments of this browser that still wait to be released.
+        function comment_date(day) {
+            const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(day || "");
+            return m ? Number(m[3]) + " " + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(m[2]) - 1] + " " + m[1] : "";
+        }
+        function show_comments(state) {
+            const list = document.getElementById("comment_list");
+            if (!list || !state || !Array.isArray(state.comments)) return;
+            list.innerHTML = state.comments.length ? state.comments.map(c =>
+                '<div class="ab_comment' + (c.waiting ? ' ab_waiting' : '') + '"><div class="ab_comment_head"><b>' + esc(c.name || "A visitor") + '</b><span>'
+                + esc(comment_date(c.date)) + (c.waiting ? ' &middot; yours, waiting to be shown' : '') + '</span></div><p>' + esc(c.text) + '</p></div>').join("")
+                : '<p class="ab_comment_none">No comments yet. Be the first.</p>';
+            const count = document.getElementById("comment_count");
+            if (count) count.textContent = state.count ? " (" + state.count + ")" : "";
+        }
+        function load_comments() {
+            if (!document.getElementById("comment_list")) return;       // the text of the start page is not there (yet)
+            fetch("/gw/index.py?action=get_comments&b=" + like_id()).then(r => r.json()).then(show_comments).catch(() => {});
+        }
+        function comment_note(text, kind) {
+            const note = document.getElementById("comment_note");
+            note.textContent = text;
+            note.className = kind ? "ab_note_" + kind : "";
+        }
+        function send_comment() {
+            const text = document.getElementById("comment_text"), name = document.getElementById("comment_name"), button = document.getElementById("comment_button");
+            if (text.value.trim().length < 3) { comment_note("Please write your comment first.", "bad"); text.focus(); return false; }
+            button.disabled = true;
+            fetch("/gw/index.py?action=comment&b=" + like_id() + "&name=" + encodeURIComponent(name.value) + "&text=" + encodeURIComponent(text.value),
+                  { headers: { "X-Pubscan-Comment": "1" } }).then(r => r.json()).then(state => {
+                if (state.refused) comment_note("Not sent: " + state.refused + ".", "bad");
+                else if (Array.isArray(state.comments)) {
+                    text.value = "";
+                    comment_note(state.moderated ? "Thank you! Your comment will be shown here after a short review." : "Thank you for your comment!", "ok");
+                }
+                else comment_note("The comment could not be sent, please try again later.", "bad");
+                show_comments(state);
+            }).catch(() => comment_note("The comment could not be sent, please try again later.", "bad")).then(() => { button.disabled = false; });
+            return false;                                 // the form is not submitted by the browser
+        }
+        // "Leave a comment" in the header: on the start page the form is brought into view; from the page of an
+        // author or a topic the link is followed (/#comments), and the start page scrolls there when it opens
+        function header_comment() {
+            const splash = document.getElementById("div_splash");
+            if (!splash || splash.classList.contains("hidden") || !document.getElementById("comments")) return true;
+            return goto_comments();
+        }
+        if (location.hash === "#comments") {
+            window.addEventListener("load", function () {
+                try { history.replaceState(history.state, "", location.pathname + location.search); } catch (e) {}
+                setTimeout(goto_comments, 150);
+            });
+        }
+        // the link "leave us a comment": the form is brought into view (the start page scrolls inside its own box)
+        function goto_comments() {
+            const section = document.getElementById("comments");
+            if (!section) return true;
+            section.scrollIntoView({ block: "start", behavior: "smooth" });
+            const text = document.getElementById("comment_text");
+            if (text) text.focus({ preventScroll: true });
             return false;
         }
 
@@ -1167,9 +1316,12 @@
                                 // the server names the date of the OpenAlex release ("2026-10-14"); for older data, when the snapshot was read
                                 const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(update_str.trim());
                                 const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-                                document.getElementById("div_update").textContent = day
+                                const shown = day
                                     ? "OpenAlex release: " + Number(day[3]) + " " + months[Number(day[2]) - 1] + " " + day[1]
                                     : "OpenAlex sync: " + update_str;
+                                document.querySelectorAll(".data_release").forEach(el => {
+                                    el.textContent = day && el.hasAttribute("data-short") ? "release of " + shown.replace("OpenAlex release: ", "") : shown;
+                                });   // the line at the bottom, the footer of the start page
                             } catch (error) {
                                 console.error("Error getting update date:", error);
                             }
@@ -1266,6 +1418,7 @@
         }
 
         function url_to_clip() {
+            note_use("share");
             navigator.clipboard.writeText(window.location.href).catch(err => alert("Failed to copy URL: " + err));
         }
 
@@ -1293,7 +1446,7 @@
         function note_start_view(from) {
             const splash = document.getElementById("div_splash");
             if (!splash || splash.classList.contains("hidden")) return;       // a network or the authors of a topic: not the start page
-            const part = start_hash === "#topics" ? "topics" : start_hash === "#about" ? "about" : /[?&](authors|topics|field)=/.test(location.search) ? "list" : "";
+            const part = start_hash === "#topics" ? "topics" : start_hash === "#about" ? "about" : start_hash === "#comments" ? "comments" : /[?&](authors|topics|field)=/.test(location.search) ? "list" : "";
             fetch("/gw/index.py?action=start_view&from=" + from + (part ? "&part=" + part : "") + (from === "site" && visit_via ? "&via=" + encodeURIComponent(visit_via) : ""), {keepalive: true}).catch(() => {});
         }
         document.addEventListener("DOMContentLoaded", function () { note_start_view(start_view_from()); });
@@ -1304,6 +1457,7 @@
             hide_center_info();
             hide_topics();
             ac_tooltip.hide();
+            open_float(null);
 
             const orcid = query.split(" ").at(-1);
             const author_name = query.split(" ").at(0);
@@ -2048,9 +2202,10 @@
     /* welcome text */
     /* desktop: the welcome text fills the network area (below the search bar, above the footer) and centers inside it;
        it scrolls within that box when the window is small */
-    #div_splash.splash_div { position: fixed; top: 90px; bottom: 50px; left: 0; right: 0; width: auto; height: auto; transform: none;
+    #div_splash.splash_div { position: fixed; top: 90px; bottom: 0; left: 0; right: 0; width: auto; height: auto; transform: none;
         display: flex; align-items: center; justify-content: center; overflow-y: auto; }
     #div_splash.splash_div .splash_inner { margin: auto; position: relative; z-index: 1; }
+    body:has(#div_splash.splash_div:not(.hidden)) #div_bottom { display: none; }      /* the start page ends with its own footer */
     /* the grey textured background fades out from the middle towards the top and the bottom */
     #div_splash.splash_div { background: none; border: none; }
     #div_splash.splash_div::before { content: ""; position: absolute; left: 0; right: 0; top: 0; bottom: 0; pointer-events: none;
@@ -2149,6 +2304,51 @@
     #div_splash .ab_about .ab_hint { font-size: 14px; color: #9a9a9a; }
     #div_splash .ab_about .ab_cta { margin: 30px 0 0 0; background: #eef4fd; border: 1px solid #d9e5f6; border-radius: 12px; padding: 22px 24px 16px 24px; }
     #div_splash .ab_about .ab_cta h2 { font-size: 21px; }
+    /* the footer of the start page: a band over the whole width at its end, three columns */
+    #div_splash .ab_about .ab_footer { margin-top: 6px; background: #f1f4f8; border-top: 1px solid #e3e8ee; color: #7d8794; font-size: 14.5px; }
+    #div_splash .ab_about .ab_footer_inner { max-width: 980px; margin: 0 auto; padding: 26px 20px 30px 20px; display: grid; grid-template-columns: 1fr 1fr 1.25fr; gap: 16px 44px; }
+    #div_splash .ab_about .ab_footer h3 { margin: 0 0 8px 0; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #5f6b7a; }
+    #div_splash .ab_about .ab_footer p { margin: 0 0 4px 0; }
+    #div_splash .ab_about .ab_footer a { color: #3f6fb5; }
+    #div_splash .ab_about .ab_footer a:hover { color: #0041a8; }
+    #div_splash .ab_about .ab_footer i { width: 18px; margin-right: 7px; font-size: 13px; text-align: center; color: #8fa3bf; }
+    #div_splash .ab_about .ab_footer_release:has(.data_release:not(:empty))::before { content: ", "; }
+    #div_splash .ab_about .ab_footer_release .data_release { text-transform: none; }
+    #div_splash .ab_about .ab_footer_small { font-size: 13px; line-height: 1.45; color: #99a2ad; margin-top: 6px; }
+    @media (max-width: 760px) { #div_splash .ab_about .ab_footer_inner { grid-template-columns: 1fr 1fr; } #div_splash .ab_about .ab_footer_data { grid-column: 1 / -1; } }
+    body.mobile #div_splash .ab_about .ab_footer_inner { grid-template-columns: 1fr; padding-bottom: 36px; }
+    /* phones: the blue bar at the bottom belongs to a network (it opens the publications). On the start page it would
+       only repeat the notice that stands in the footer of the page, so it is not shown there and the page reaches the
+       bottom of the screen. While the search box is in use (keyboard open) the bar is out of the way on every page:
+       the room is for the suggestions, and a fixed bar jumps about over the keyboard of an iPhone. */
+    body:has(#div_splash.splash_mobile_div:not(.hidden)) #div_bottom_mobile { display: none !important; }
+    #div_splash.splash_mobile_div { bottom: 0; }
+    body.searching #div_bottom_mobile { display: none !important; }
+    /* the text of the bar stays on one line: it scales with the width of the screen, and a long line ends in "..." */
+    #div_bottom_mobile_label { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: clamp(12px, 3.6vw, 15px); padding-right: 14px !important; box-sizing: border-box; }
+    /* the pubScan notice (shown until a network is on screen) is longer and must be read whole, with its links: smaller letters */
+    #div_bottom_mobile_label:has(a[href*="github.com/grexor/pubscan"]) { font-size: clamp(9.5px, 3.05vw, 15px); }
+    /* comments of visitors, at the end of the start page */
+    #div_splash .ab_about .ab_comments { padding-top: 34px; }
+    #div_splash .ab_about #comment_count { color: #9a9a9a; font-weight: 400; font-size: 18px; }
+    #div_splash .ab_about #comment_form { max-width: 760px; margin: 0 0 18px 0; }
+    #div_splash .ab_about #comment_form input, #div_splash .ab_about #comment_form textarea { display: block; width: 100%; box-sizing: border-box; margin: 0 0 8px 0; padding: 9px 12px; border: 1px solid #d5dbe3; border-radius: 8px; background: #ffffff; font: inherit; font-size: 15.5px; color: #444444; }
+    #div_splash .ab_about #comment_form input { max-width: 320px; }
+    #div_splash .ab_about #comment_form textarea { resize: vertical; min-height: 76px; }
+    #div_splash .ab_about #comment_form input:focus, #div_splash .ab_about #comment_form textarea:focus { outline: none; border-color: #6f9be8; box-shadow: 0 0 0 3px rgba(77, 131, 231, 0.15); }
+    #div_splash .ab_about .ab_comment_send { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; }
+    #div_splash .ab_about .ab_comment_send .ab_button { margin: 0; cursor: pointer; font-family: inherit; }
+    #div_splash .ab_about .ab_comment_send .ab_button:disabled { opacity: 0.6; cursor: default; }
+    #div_splash .ab_about #comment_note { font-size: 13.5px; color: #9a9a9a; }
+    #div_splash .ab_about #comment_note.ab_note_ok { color: #2e7d4f; }
+    #div_splash .ab_about #comment_note.ab_note_bad { color: #b3423e; }
+    #div_splash .ab_about .ab_comment { max-width: 760px; padding: 12px 0 10px 0; border-top: 1px solid #e9ecf0; }
+    #div_splash .ab_about .ab_comment_head { display: flex; align-items: baseline; gap: 10px; }
+    #div_splash .ab_about .ab_comment_head b { color: #2f6096; font-weight: 600; }
+    #div_splash .ab_about .ab_comment_head span { font-size: 13px; color: #9a9a9a; }
+    #div_splash .ab_about .ab_comment p { margin: 2px 0 0 0; overflow-wrap: anywhere; }
+    #div_splash .ab_about .ab_comment.ab_waiting p { color: #8a8a8a; }
+    #div_splash .ab_about .ab_comment_none { color: #9a9a9a; font-size: 15px; margin: 0; }
     #div_splash .ab_about .ab_hero_inner { padding-top: 46px; padding-bottom: 24px; }
     /* the search box of the start page: the search field of the top bar itself, moved here while the start page is
        shown on a desktop (place_search_box()), so it keeps its suggestions and everything else */
@@ -2332,6 +2532,34 @@
     html.phone .changelog_box { padding: 18px 16px 16px 16px; width: 94%; }
     /* under the affiliation, in the same two columns (icon, text), smaller and paler */
     .pub_report { margin-top: 3px; font-size: 12.5px; }
+    /* a selected co-author: the button to that person's network */
+    .pub_open { margin: 8px 0 3px 0; }
+    a.pub_open_link { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; box-sizing: border-box; padding: 2px 11px; border-radius: 13px; background: #4d83e7; color: #ffffff !important;
+        font-size: 12.5px; font-weight: 600; line-height: 1.5; text-decoration: none; box-shadow: 0 1px 2px rgba(40, 80, 160, 0.25); }
+    a.pub_open_link:hover { background: #3a6fd2; color: #ffffff !important; }
+    a.pub_open_link i { font-size: 10.5px; color: inherit !important; }
+    a.pub_open_link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #open_net_float { position: fixed; left: 50%; transform: translateX(-50%); bottom: 52px; z-index: 9998; max-width: calc(100% - 24px); padding: 6px 14px; border-radius: 17px; font-size: 13.5px;
+        box-shadow: 0 2px 10px rgba(20, 40, 90, 0.35); }
+    #open_net_float.hidden, html:not(.phone) #open_net_float, body.pub_view #open_net_float,
+    body:has(#div_splash:not(.hidden)) #open_net_float, body:has(#div_topics:not(.hidden)) #open_net_float { display: none; }
+    /* similar researchers, under the topics */
+    .pub_similar { margin-top: 9px; padding-top: 8px; border-top: 1px solid #ececec; font-size: 13px; }
+    .pub_similar:empty { display: none; }
+    .similar_title { color: #5f6b7a; font-weight: 600; margin-bottom: 2px; }
+    .similar_title i { font-size: 11px; width: 16px; margin-right: 4px; text-align: center; color: #9aa7b8 !important; }
+    .similar_title span { font-weight: 400; color: #a3a3a3; font-size: 12px; margin-left: 4px; }
+    .similar_row { padding-left: 20px; line-height: 1.65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .similar_row.similar_extra { display: none; }
+    .similar_all .similar_row.similar_extra { display: block; }
+    a.similar_link { color: #2f6fd0 !important; text-decoration: none; }
+    a.similar_link:hover { color: #0041a8 !important; text-decoration: underline; }
+    .similar_aff { color: #8a8a8a; font-size: 12px; margin-left: 8px; }
+    a.similar_more { display: inline-block; margin-left: 20px; font-size: 12px; color: #8a97a8 !important; text-decoration: none; }
+    a.similar_more:hover { color: #2f6fd0 !important; }
+    .similar_all a.similar_more { display: none; }
+    html.phone .pub_similar { font-size: 14.5px; }
+    html.phone .similar_row { line-height: 2; }
     .pub_onward { display: flex; flex-wrap: wrap; gap: 3px 16px; margin-top: 9px; padding-top: 8px; border-top: 1px solid #ececec; font-size: 12.5px; }
     .pub_onward a { color: #4d83e7 !important; text-decoration: none; white-space: nowrap; }
     .pub_onward a:hover { text-decoration: underline; }
@@ -2381,7 +2609,7 @@
 
     /* topic results: the authors publishing most on a topic, shown in the network area */
     .topics_view {   /* same box as #mynetwork (top adjusted at runtime like the network's) */
-        position: fixed; left: 0; right: 0; top: 90px; bottom: 50px; z-index: 12;
+        position: fixed; left: 0; right: 0; top: 90px; bottom: var(--foot); z-index: 12;
         background-color: #fafafa; overflow-y: auto;
         font-family: 'Source Sans Pro', sans-serif; color: #666666; font-size: 14px;
     }
@@ -2547,7 +2775,6 @@
             $("#div_search_menu2").css("border", "");
             //$("#div_search_menu2").css("border", "1px solid red");
             $("#mene_right_2").hide();
-            $("#btn_github_stars").hide();
             $("#div_search_label").css("padding-top", "0px");
             $("#div_search_label").css("text-align", "center");
             $("#div_search_label").css("margin-top", "-5px");
@@ -2591,6 +2818,7 @@
 
         get_update_date();
         get_likes();
+        load_comments();
         get_support();
         update_network_controls(); // no network yet
 
@@ -2646,6 +2874,16 @@
         }
     });
 
+// phones: while the search box has the focus the bar at the bottom is not shown (styles: body.searching). It comes
+// back a moment after the box is left, so that a tap on a suggestion is over before anything appears.
+(function () {
+    const box = document.getElementById("autoComplete");
+    if (!box) return;
+    let leaving = null;
+    box.addEventListener("focus", function () { clearTimeout(leaving); document.body.classList.add("searching"); });
+    box.addEventListener("blur", function () { clearTimeout(leaving); leaving = setTimeout(function () { document.body.classList.remove("searching"); }, 400); });
+})();
+
 function swap_pub_mobile() {
     if (document.getElementById("div_bottom_mobile_label").innerHTML.indexOf("Open Source at")>0) // still the pubScan notice: no network yet
         return;
@@ -2658,6 +2896,8 @@ function swap_pub_mobile() {
         $("#mynetwork").hide();
         $("#div_pub").removeClass("hidden").show();
         mobile_view = "pub";
+        document.body.classList.add("pub_view");
+        note_use("list");
         return;
     }
     if (mobile_view=="pub")
@@ -2666,6 +2906,7 @@ function swap_pub_mobile() {
         $("#div_pub").hide();
         $("#mynetwork").show();
         mobile_view = "network";
+        document.body.classList.remove("pub_view");
         return;
     }
 }
@@ -2709,7 +2950,7 @@ function swap_pub_mobile() {
 <div class="ab_hero"><div class="ab_hero_inner">
     <div class="ab_hero_text">
         <!-- ssr:h1_start --><h1 class="ab_h1">Scientific co-authorship networks, explored interactively</h1><!-- /ssr:h1_start -->
-        <p>pubScan draws the publication network of any researcher: who they publish with, how strongly, and which groups of co-authors work together. It covers 132 million publications of 10.3 million authors.</p>
+        <p>pubScan draws the publication network of any researcher: who they publish with, how strongly, and which groups of co-authors work together. It covers 133 million publications of 10.3 million authors.</p>
         
     </div>
     <div class="ab_hero_art"><svg viewBox="0 0 300 230" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="A small co-authorship network: a central author, co-authors in colored clusters">
@@ -2771,7 +3012,7 @@ function swap_pub_mobile() {
 <div id="ab_more"><!-- ssr:start_text -->
 <div class="ab_section">
     <div class="ab_stats">
-        <div class="ab_stat"><b>132 M</b><span>publications</span></div>
+        <div class="ab_stat"><b>133 M</b><span>publications</span></div>
         <div class="ab_stat"><b>10.3 M</b><span>authors with an ORCID iD</span></div>
         <div class="ab_stat"><b>4,700</b><span>research topics and subfields</span></div>
         <div class="ab_stat"><b>&lt; 1 s</b><span>to build a network</span></div>
@@ -2794,6 +3035,7 @@ function swap_pub_mobile() {
         <div class="ab_card"><h3><i class="fas fa-balance-scale"></i>Small teams count more</h3><p>A shared publication with <i>n</i> authors counts <span class="ab_formula">1/(n&minus;1)</span>. Two people who wrote several papers in a small team are tied more strongly than two names on one consortium paper with hundreds of authors.</p></div>
         <div class="ab_card"><h3><i class="fas fa-book"></i>Publications and affiliation</h3><p>Click a node to list that author's publications with links to PubMed, the DOI or OpenAlex, together with the main affiliation. Click an edge to see the papers two people wrote together.</p></div>
         <div class="ab_card"><h3><i class="fas fa-calendar-alt"></i>Years and topics</h3><p>A slider restricts the network to a range of years, which shows how a collaboration circle changed over time. The Topics panel lists what an author publishes on.</p></div>
+        <div class="ab_card"><h3><i class="fas fa-user-friends"></i>Potential new collaborators</h3><p>Under the topics of a selected author stand researchers who publish on the same topics, at a similar scale, and have not yet written a paper with that author. How they are chosen is explained in the questions and answers below.</p></div>
     </div>
     <p class="ab_hint" style="padding-top: 12px;">To stay readable and fast, a network shows up to 100 co-authors and up to 1,000 edges, chosen by co-authorship weight.</p>
 </div>
@@ -2822,6 +3064,7 @@ function swap_pub_mobile() {
     <details><summary>What does the year slider do?</summary><p>It restricts the network to the publications of the chosen years: the co-authors, the joint publications, the weights and the publication lists are all taken from those years only. The ends of the slider are the first and the last publication year of the central author.</p></details>
     <div class="ab_qa_group">Topics, names and affiliations</div>
     <details><summary>How are the authors of a topic ranked?</summary><p>By the number of their publications that carry the topic. OpenAlex gives every publication up to three topics out of about 4,500, and a number of keywords; pubScan counts them per author. Preprints are left out of this count, because they can be posted in any number; the Topics panel of an author counts them. A topic list shows the first 100 authors, and <i>active since</i> keeps only those whose newest publication on the topic is from that year or later.</p><p>The ranking counts publications. It says nothing about their quality or impact, and it includes only authors with an ORCID iD. In the Topics panel of an author, &ldquo;#12&rdquo; next to a topic means the author is twelfth on its list.</p></details>
+    <details><summary>How are the potential new collaborators chosen?</summary><p>Under the topics of an author, pubScan names researchers who publish on the same topics, at a similar scale, and who have no publication together with that author. Only the topics that OpenAlex gives the publications are used: no titles, abstracts, citations or affiliations.</p><ol><li><b>Candidates.</b> For each of the author&#x27;s 8 topics with the most publications, pubScan takes the authors who have about as many publications on it: between a quarter of the author&#x27;s number and four times as many.</li><li><b>Comparison.</b> For the 60 candidates who match best on these topics, all topics are compared with all topics of the author. For every topic the smaller of the two publication counts is taken; their sum is divided by the sum of the larger counts. 1 means the same number of publications on every topic, 0 no topic in common.</li><li><b>No co-authors.</b> Whoever shares a publication with the author is left out, as those people are in the network already. The 8 most similar of the rest are listed.</li></ol><p>An example: an author has 10 publications on topic A and 5 on topic B, a candidate 8 on A, 5 on B and 7 on C. The smaller counts add up to 8 + 5 + 0 = 13, the larger ones to 10 + 5 + 7 = 22: a similarity of 0.59.</p><p>Because the number of publications counts, a researcher with ten papers is shown people of a similar size and not only the best-known names of the field. The years are not looked at, so somebody who no longer publishes can be on the list, and so can a collaborator whose joint paper is missing from OpenAlex.</p></details>
     <details><summary>Where do names and affiliations come from?</summary><p><b>Names</b> are those of the ORCID record: given names and family name as the person entered them, without titles and degrees, and with the middle names OpenAlex knows. Where the record shows no name, the name of OpenAlex is used.</p><p><b>The affiliation</b> is the institution named on the author&#x27;s most recent publications in OpenAlex. It is what the papers say, not what the person states, so it can be out of date; the year is shown when it lies more than two years back.</p></details>
     <div class="ab_qa_group">The data</div>
     <details><summary>Which publications are included?</summary><p>Every work of an author with an ORCID iD that OpenAlex lists as an article, review, preprint, conference paper, book, book chapter, dissertation, editorial, letter or report, and every work with a PubMed id. Data sets, software and peer reviews are left out. When OpenAlex holds a journal article and its preprint as two records, the paper is counted once.</p></details>
@@ -2836,14 +3079,48 @@ function swap_pub_mobile() {
     <p>Type a name or an ORCID iD into the search box at the top and the network appears.</p>
     <a class="ab_button" href="javascript:void(0)" onclick="document.querySelector('#autoComplete').focus(); return false;"><i class="fas fa-search"></i>Search a name or a topic</a><a class="ab_button ab_light splash_topic" href="/topic/RNA_Research_and_Splicing" data-topic="RNA Research and Splicing"><i class="fas fa-tags"></i>Example topic: RNA Research and Splicing</a>
 </div>
+<div class="ab_section ab_comments" id="comments">
+    <h2>Comments<span id="comment_count"></span></h2>
+    <p class="ab_lead">Leave us a comment: what you use pubScan for, what you like, what is missing.</p>
+    <form id="comment_form" onsubmit="return send_comment();">
+        <input type="text" id="comment_name" maxlength="40" placeholder="Your name (optional)" autocomplete="name" aria-label="Your name (optional)">
+        <textarea id="comment_text" maxlength="600" rows="3" placeholder="Your comment" aria-label="Your comment"></textarea>
+        <div class="ab_comment_send"><button type="submit" class="ab_button" id="comment_button"><i class="far fa-comment"></i>Send comment</button><span id="comment_note">Comments are shown here after a short review. Plain text, no links.</span></div>
+    </form>
+    <div id="comment_list"></div>
+</div>
 <!-- /ssr:start_text --></div>
 </div>
 <div class="splash_foot ab_foot">
     Love it? <a id="btn_share2" href='javascript:url_to_clip()'>Share pubScan</a> with fellow scientists, and have a look at the
     source code of <a href='https://github.com/grexor/pubscan' target="_github">pubScan on GitHub</a>.
     pubScan is free: you can <a href='https://buy.stripe.com/cNi6oI2ON1Sb1II0O0e3e01' target="_blank" rel="noopener">support the project</a>.
-    An idea, a problem or a correction? <a href="https://github.com/grexor/pubscan/issues/new" onclick="return open_feedback();">Leave feedback</a>.
+    An idea, a problem or a correction? <a href="https://github.com/grexor/pubscan/issues/new" onclick="return open_feedback();">Leave feedback</a>,
+    or <a href="#comments" onclick="return goto_comments();">leave us a comment</a>.
 </div>
+<!-- the footer of the start page: it scrolls with the page (under a network or a list the line #div_bottom stands instead) -->
+<footer class="ab_footer">
+    <div class="ab_footer_inner">
+        <div class="ab_footer_col">
+            <h3>pubScan</h3>
+            <!-- the pubScan notice: it must stay visible in every copy and modified version (NOTICE.md) -->
+            <p><a href="https://pubscan.org" title="What's new: the change log" onclick="return open_changelog();">pubScan v3.5</a> &copy; 2025&ndash;2026 <a href="https://grexor.github.io" target="_grexor">Gregor Rot</a></p>
+            <p>Open Source (<a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_agpl" title="Free software under the GNU Affero General Public License, version 3, without any warranty">AGPL-3.0</a>) at <a href="https://github.com/grexor/pubscan" target="_pubscan_github">GitHub</a></p>
+        </div>
+        <div class="ab_footer_col">
+            <h3>Follow and support</h3>
+            <p><a href="https://bsky.app/profile/grexor.bsky.social" target="_bluesky"><i class="fas fa-cloud"></i>Follow on Bluesky</a></p>
+            <p><a href="https://github.com/grexor/pubscan" target="_pubscan_github"><i class="far fa-star"></i>Star on GitHub</a></p>
+            <p><a href="https://buy.stripe.com/cNi6oI2ON1Sb1II0O0e3e01" target="_blank" rel="noopener" title="pubScan is free: a contribution supports its further development"><i class="far fa-heart"></i>Support pubScan</a></p>
+            <p><a href="https://github.com/grexor/pubscan/issues/new" onclick="return open_feedback();"><i class="far fa-comment-dots"></i>Give feedback</a></p>
+        </div>
+        <div class="ab_footer_col ab_footer_data">
+            <h3>Data</h3>
+            <p>Data from <a href="https://openalex.org" target="_new">OpenAlex</a><span class="ab_footer_release"><span class="data_release" data-short></span></span></p>
+            <p class="ab_footer_small">Shown as it is: no guarantee of accuracy, completeness or timeliness, and no liability for errors or for outcomes of its use.</p>
+        </div>
+    </div>
+</footer>
 </div>
 </div>
 
@@ -2859,7 +3136,7 @@ function swap_pub_mobile() {
 
     Click node to show publications.<br>
     Click edge to show co-authored publications.<br>
-    Double-click node to re-center network to clicked author.<br>
+    <span style="color: #a52a2a; font-weight: 600;">Double-click node to re-center network to clicked author.</span><br>
     Node size: proportional to the publications shared with the central author.<br>
     Node color: cluster of co-authors who publish together.<br>
 
@@ -2971,12 +3248,8 @@ function swap_pub_mobile() {
         const link = e.target.closest("a.coauthor_link");
         if (!link || !plain_click(e)) return;
         e.preventDefault();
-        const query = link.getAttribute("data-query");
-        suppressSuggestions = true;
-        document.querySelector("#autoComplete").value = query;
-        update_clear_button();
-        get_author_network(query);
-        $('#mynetwork').focus();
+        note_use("coauthor");
+        open_author(link.getAttribute("data-query"));
     });
 
     document.getElementById("div_author_topics").addEventListener("click", function (e) {
@@ -3410,6 +3683,9 @@ function swap_pub_mobile() {
         return;
     }
     if (!event.state || !event.state.search) {
+        // Back from a network to the start address: the start page is loaded again (as for the table of authors and
+        // the lists of topics above); without this the address changed and the network stayed on screen
+        if (globalThis.my_network && document.getElementById("div_splash").classList.contains("hidden")) { window.location.reload(); return; }
         ar_hide();
         tb_close();
         if (!document.getElementById("div_topics").classList.contains("hidden")) {   // Back from a topic list to the start address

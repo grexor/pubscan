@@ -119,6 +119,18 @@ orcid_path = args[3] if len(args) > 3 else "orcid_records.tab.gz"
 ORCID_NAMES = "--openalex-names" not in flags and os.path.exists(orcid_path)
 
 
+def openalex_release(works_path):
+    """The release date of the OpenAlex snapshot the works were taken from ("YYYY-MM-DD"), which the page shows:
+    OPENALEX_RELEASE, or openalex_release.txt next to the works file (written by 3_publications.py), else ""."""
+    release = os.environ.get("OPENALEX_RELEASE", "").strip()
+    if not release:
+        try:
+            release = open(os.path.join(os.path.dirname(os.path.abspath(works_path)), "openalex_release.txt")).read().strip()
+        except OSError:
+            release = ""
+    return release if re.fullmatch(r"\d{4}-\d{2}-\d{2}", release) else ""
+
+
 def to_ascii(text):
     return unidecode(text).strip() if text else ""
 
@@ -718,6 +730,7 @@ if __name__ == "__main__":
             "publication_types": sorted(PUBLICATION_TYPES), "publications_by_type": kept_types, "second_records_by_type": second_types,
             "dropped": dict(dropped_types.most_common()), "notes": dict(stats),
             "works_rows": n_rows,
+            "openalex_release": openalex_release(works_path),
             "source": os.path.abspath(works_path), "source_mtime": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(os.path.getmtime(works_path))),
             "authors_source": os.path.abspath(authors_path), "exclusions": sum(map(len, exclusions.values())), "hidden_authors": len(hidden), "reassigned_records": len(reassigned_records), "reassigned_work_entries": sum(map(len, reassigned_works.values())), "built": time.strftime("%Y-%m-%d %H:%M:%S")}
     json.dump(meta, open(os.path.join(out_dir, "meta.json"), "w"), indent=1)

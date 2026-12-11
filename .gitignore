@@ -18,3 +18,5 @@ __pycache__/
 dbase/logs-backup-*/
 openalex/orcid/
 web/sitemap*.xml
+openalex/openalex_release.txt
+openalex/extract_*/

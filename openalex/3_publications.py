@@ -49,6 +49,7 @@ import reassign
 
 input_files = sorted(glob.glob('openalex-snapshot/data/works/updated_date=*/*.gz'))  # only part files; works/ also holds deleted_ids.csv.gz
 WORKS = 'works.tab.gz'
+RELEASE = 'openalex_release.txt'           # the release date of the snapshot (manifest.json), one line
 TOPICS = 'works_topics.tab.gz'
 VOCAB = 'works_topics_vocab.tab.gz'
 PARTS = 'parts_works'
@@ -203,5 +204,11 @@ if __name__ == '__main__':
         f.write('\t'.join(['topic_id', 'name', 'subfield', 'field', 'domain']) + '\n')
         for tid in sorted(vocab, key=lambda t: int(t[1:]) if t[1:].isdigit() else 0):
             f.write('\t'.join([tid, *vocab[tid]]) + '\n')
+    try:                                   # the date of the OpenAlex release, for db_graph.py and the page
+        release = json.load(open('openalex-snapshot/data/works/manifest.json')).get('date') or ''
+    except (OSError, ValueError):
+        release = ''
+    with open(RELEASE, 'w') as f:
+        f.write(release + '\n')
     shutil.rmtree(PARTS, ignore_errors=True)
     print(f'Done. {total:,} rows -> {WORKS}, {TOPICS}; {len(vocab):,} topics -> {VOCAB}; {time.time() - t0:.0f}s')

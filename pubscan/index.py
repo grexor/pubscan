@@ -562,10 +562,12 @@ class TableClass():
         return [self.return_string(json.dumps(state) + "\n")]
 
     def get_update_date(self):
-        """When the publications were taken from the OpenAlex snapshot (shown in the page header)."""
+        """The date of the OpenAlex release the data comes from ("YYYY-MM-DD", shown at the bottom of the page); for a
+        graph built without it, when the publications were taken from the snapshot ("YYYY-MM-DD HH:MMh")."""
         try:
-            update_str = GRAPH.meta["source_mtime"][:16]      # "YYYY-MM-DD HH:MM"
-            yield self.return_string(update_str + "h\n")
+            release = GRAPH.meta.get("openalex_release") or ""
+            update_str = release if release else GRAPH.meta["source_mtime"][:16] + "h"
+            yield self.return_string(update_str + "\n")
         except Exception as e:
             self.logme(f"error reading the data date: {e}")
             yield self.return_string("\n")

@@ -21,3 +21,8 @@
 # 2026-12-09: reported through the feedback window. OpenAlex (data of 2026-11-22) had "Universidad Jean Piaget", MX,
 # on his main author record; OpenAlex has since put it right (Universidade Federal de Santa Catarina, 2019-2026).
 0000-0001-8882-0166	Universidade Federal de Santa Catarina	BR	2026
+#
+# 2026-12-09: reported by the author. OpenAlex (data of 2026-11-22) had "Federación Colombiana de Obstetricia y
+# Ginecología", CO, as the institution of the newest year; OpenAlex now names the foundation as his last known
+# institution (ROR 048m92c51, 2023 and 2025), which is where he works.
+0000-0002-1611-6951	Foundation for Advancing Veterans' Health Research	US	2025

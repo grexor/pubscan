@@ -8,6 +8,9 @@ and about ten scored keywords. This script counts, for every author and every te
 author's publications tagged with that term, and stores the result term by term so that "who publishes
 on X" is one slice of an array, and once more author by author for "what does this author publish on".
 Terms are the topics, their subfields and the keywords with a score of at least KEYWORD_MIN_SCORE.
+KEYWORD_MIN_AUTHORS=<n> (default 2000; 0: all) keeps only the keywords with at least n authors in the ranking (the
+n_authors of terms.json); the pairs of the other keywords are left out of both layouts. Since the OpenAlex release
+of October 2026 the keywords are free phrases per work (1.9 million different ones instead of 65,000 from a list).
 Only works that are publications of the graph are counted, and the authors of a publication are taken from
 the graph as well (author id = position in graph/orcids.npy): db_graph.py alone decides what is a publication
 and who is an author of it (exclusions.tab), so this table cannot disagree with the graph.
@@ -58,6 +61,7 @@ works_path = sys.argv[5] if len(sys.argv) > 5 else "works.tab.gz"
 PACK = os.environ.get("PACK", "1") != "0"       # pack the finished table into format 3 (db_topics_pack.py)
 RANK_WITHOUT = sorted({t.strip() for t in os.environ.get("RANK_WITHOUT", "preprint").split(",") if t.strip()})   # work types the ranking leaves out
 KEYWORD_MIN_SCORE = float(os.environ.get("KEYWORD_MIN_SCORE", "0.5"))
+KEYWORD_MIN_AUTHORS = int(os.environ.get("KEYWORD_MIN_AUTHORS", "2000"))      # keywords with fewer authors in the ranking are left out
 N_PARTITIONS = 32                 # author ranges (pass 1 and 2) and term ranges (pass 3)
 TERM_BITS = 24                    # pair key = author id << TERM_BITS | term id
 FLUSH = 20_000_000                # pairs collected before they are written to the files of their author ranges
@@ -274,8 +278,9 @@ del publications, by_work, pub_authors, pub_authors_off, unranked
 
 # ------------------------------------------------------------------ pass 2: aggregate every author range; count the pairs per author and per term
 TERM_MASK = (1 << TERM_BITS) - 1
-terms_of_author = np.zeros(N, dtype=np.int64)
-authors_of_term = np.zeros(T, dtype=np.int64)
+terms_of_author = np.zeros(N, dtype=np.int64)     # filled in pass 3, when the kept terms are known
+authors_of_term = np.zeros(T, dtype=np.int64)     # pairs of the layout by term (the ranking)
+pairs_of_term = np.zeros(T, dtype=np.int64)       # pairs of the layout by author (every publication)
 part_pairs = []
 for p in range(N_PARTITIONS):
     keys = np.fromfile(os.path.join(tmp_dir, f"keys_{p}.bin"), dtype=np.int64)
@@ -294,15 +299,31 @@ for p in range(N_PARTITIONS):
     ryears = np.maximum.reduceat(np.where(ranked > 0, years, 0).astype(np.int16), starts)
     years = np.maximum.reduceat(years, starts)
     keys = keys[starts]; del starts, ranked
-    terms_of_author += np.bincount(keys >> TERM_BITS, minlength=N)
+    pairs_of_term += np.bincount(keys & TERM_MASK, minlength=T)
     authors_of_term += np.bincount((keys & TERM_MASK)[rcounts > 0], minlength=T)
     for kind, values in (("keys", keys), ("counts", counts), ("years", years), ("rcounts", rcounts), ("ryears", ryears)):
         np.save(os.path.join(tmp_dir, f"agg_{kind}_{p}.npy"), values)
     part_pairs[p] = int(keys.shape[0])
     del keys, counts, years, rcounts, ryears
     print(f"  author range {p + 1}/{N_PARTITIONS} aggregated: {part_pairs[p]:,} pairs ({time.time() - t0:.0f}s)", flush=True)
-P = sum(part_pairs)                  # pairs of the layout by author: every publication counts
+# the keywords with fewer than KEYWORD_MIN_AUTHORS authors in the ranking are dropped here: the kept terms are numbered anew
+n_keywords_all = len(keyword_term)
+term_pubs = term_pubs[:T]
+remap = None                         # old term id -> new term id, -1 = dropped
+if KEYWORD_MIN_AUTHORS > 0:
+    keep = np.array([rec["kind"] != "keyword" for rec in terms], dtype=bool) | (authors_of_term >= KEYWORD_MIN_AUTHORS)
+    remap = np.full(T, -1, dtype=np.int32)
+    remap[keep] = np.arange(int(keep.sum()), dtype=np.int32)
+    terms = [rec for rec, kept in zip(terms, keep.tolist()) if kept]
+    authors_of_term, pairs_of_term, term_pubs = authors_of_term[keep], pairs_of_term[keep], term_pubs[keep]
+    print(f"  keywords with at least {KEYWORD_MIN_AUTHORS:,} authors: {sum(rec['kind'] == 'keyword' for rec in terms):,} of {n_keywords_all:,} kept; "
+          f"{len(terms):,} of {T:,} terms", flush=True)
+    T = len(terms)
+    del keep
+n_keywords = sum(rec["kind"] == "keyword" for rec in terms)
+P = int(pairs_of_term.sum())         # pairs of the layout by author: every publication counts
 R = int(authors_of_term.sum())       # pairs of the layout by term: those with a publication the ranking counts
+del pairs_of_term
 
 
 def new_array(name, dtype, size):
@@ -310,10 +331,6 @@ def new_array(name, dtype, size):
 
 
 # ------------------------------------------------------------------ pass 3: layout by author (strongest term first), spill by term range
-author_off = np.zeros(N + 1, dtype=np.int64)
-author_off[1:] = np.cumsum(terms_of_author)
-np.save(os.path.join(out_dir, "author_off.npy"), author_off)
-del author_off, terms_of_author
 out_terms, out_counts, out_years = new_array("author_terms", np.int32, P), new_array("author_counts", np.uint16, P), new_array("author_years", np.int16, P)
 spill = [[open(os.path.join(tmp_dir, f"term_{kind}_{q}.bin"), "wb") for kind in ("terms", "authors", "counts", "years")] for q in range(N_PARTITIONS)]
 pos = 0
@@ -327,6 +344,12 @@ for p in range(N_PARTITIONS):
     term_ids = (keys & TERM_MASK).astype(np.int32)
     author_ids = (keys >> TERM_BITS).astype(np.int32)
     del keys
+    if remap is not None:
+        term_ids = remap[term_ids]
+        kept = term_ids >= 0
+        term_ids, author_ids, counts, years, rcounts, ryears = (a[kept] for a in (term_ids, author_ids, counts, years, rcounts, ryears))
+        del kept
+    terms_of_author += np.bincount(author_ids, minlength=N)
     # for the layout by term: the pairs the ranking counts, in author order, split by term range (stable, so a term's
     # authors stay in author order), with the count and the newest year of the counted publications
     ranges = term_ids.astype(np.int64) * N_PARTITIONS // T
@@ -345,6 +368,11 @@ assert pos == P
 for a in (out_terms, out_counts, out_years):
     a.flush()
 del out_terms, out_counts, out_years
+author_off = np.zeros(N + 1, dtype=np.int64)
+author_off[1:] = np.cumsum(terms_of_author)
+assert author_off[N] == P
+np.save(os.path.join(out_dir, "author_off.npy"), author_off)
+del author_off, terms_of_author
 for files in spill:
     for f in files:
         f.close()
@@ -378,7 +406,8 @@ os.rmdir(tmp_dir)
 for t, rec in enumerate(terms):
     rec["n_authors"] = int(authors_of_term[t]); rec["n_pubs"] = int(term_pubs[t])
 json.dump(terms, open(os.path.join(out_dir, "terms.json"), "w"), ensure_ascii=False)
-meta = {"terms": T, "topics": len(topic_term), "subfields": len(subfield_term), "keywords": len(keyword_term), "keyword_min_score": KEYWORD_MIN_SCORE,
+meta = {"terms": T, "topics": len(topic_term), "subfields": len(subfield_term), "keywords": n_keywords, "keyword_min_score": KEYWORD_MIN_SCORE,
+        "keyword_min_authors": KEYWORD_MIN_AUTHORS, "keywords_before_minimum": n_keywords_all,
         "publications": n_pubs, "publications_ranked": n_pubs_ranked, "ranking_without_types": RANK_WITHOUT,
         "author_term_pairs": P, "term_author_pairs": R, "authors": N, "graph": os.path.abspath(graph_dir),
         "source": os.path.abspath(topics_path), "source_mtime": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(os.path.getmtime(topics_path))),

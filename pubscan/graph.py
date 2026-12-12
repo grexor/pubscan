@@ -7,6 +7,12 @@ method returns views or small Python objects; the object is safe to share betwee
 Publications are numbered 0..M-1 from the oldest to the newest. The numbers are internal to
 one build of the files; towards the outside a publication is named by its OpenAlex work id.
 
+Two formats are read. Format 2 is what openalex/db_graph.py writes. Format 3 (openalex/db_graph_pack.py) holds the
+same data in less memory: offsets of 4 bytes, work ids of 5 bytes (pub_work_lo, pub_work_hi), PubMed ids only for
+the publications that have one (a bit per publication, a count per 512 publications, the ids), and no year per
+publication: the publications are in the order of their dates, so meta.json names the first publication of every
+year ("year_starts"). Authors, names, titles and the lists of authors and publications are the same files.
+
 Exclusions. OpenAlex attaches publications to authors partly by matching names, so a list can hold
 a paper of a namesake. openalex/exclusions.tab names such pairs (OpenAlex work id, ORCID iD); the
 graph answers as if the author were not on the publication. The file is read again when it has
@@ -25,6 +31,7 @@ on the author's most recent works in OpenAlex). The files are optional: without 
 another set of authors, Graph.affiliation() answers None.
 """
 import os
+import bisect
 import json
 import threading
 import time
@@ -89,11 +96,19 @@ def read_exclusions(path):
     return pairs
 
 
+def mapped(path):
+    """The array of a .npy file, memory-mapped read-only. It is handed out as a plain array over the mapping: a piece
+    of it is then cut some ten times faster than a piece of numpy's memmap object, and pieces are cut all the time."""
+    return np.asarray(np.load(path, mmap_mode="r"))
+
+
 class Graph:
 
-    FORMAT = 2
-    FILES = ("orcids", "names_blob", "names_off", "author_pubs", "author_pubs_off", "pub_authors", "pub_authors_off",
-             "pub_year", "pub_pmid", "pub_work", "titles_blob", "titles_off", "titles_dict")
+    FORMATS = (2, 3)
+    COMMON_FILES = ("orcids", "names_blob", "names_off", "author_pubs", "author_pubs_off", "pub_authors", "pub_authors_off",
+                    "titles_blob", "titles_off", "titles_dict")
+    FILES = {2: COMMON_FILES + ("pub_year", "pub_pmid", "pub_work"),
+             3: COMMON_FILES + ("pub_work_lo", "pub_work_hi", "pub_pmid_bits", "pub_pmid_rank", "pub_pmid_values")}
 
     AFFILIATION_FILES = ("institutions_blob", "institutions_off", "author_institution", "author_institution_year")   # optional
 
@@ -113,18 +128,25 @@ class Graph:
         self._exclusions_looked = 0.0
         self._exclusions_lock = threading.Lock()
         self.meta = json.load(open(os.path.join(folder, "meta.json")))
-        if self.meta.get("format") != self.FORMAT:
-            raise ValueError(f"{folder}: graph files of format {self.meta.get('format')}, this server reads format {self.FORMAT} (rebuild with openalex/db_graph.py)")
-        for name in self.FILES:
-            setattr(self, name, np.load(os.path.join(folder, name + ".npy"), mmap_mode="r"))
+        self.format = self.meta.get("format")
+        if self.format not in self.FORMATS:
+            raise ValueError(f"{folder}: graph files of format {self.format}, this server reads formats 2 and 3 (rebuild with openalex/db_graph.py)")
+        for name in self.FILES[self.format]:
+            setattr(self, name, mapped(os.path.join(folder, name + ".npy")))
         self.n_authors = int(self.orcids.shape[0])
-        self.n_pubs = int(self.pub_year.shape[0])
+        self.packed = self.format == 3
+        if self.packed:
+            self.n_pubs = int(self.pub_work_lo.shape[0])
+            self._year_first = [int(first) for _, first in self.meta["year_starts"]]     # first publication of a year ...
+            self._year_value = [int(year) for year, _ in self.meta["year_starts"]]       # ... and the year (0 = unknown)
+        else:
+            self.n_pubs = int(self.pub_year.shape[0])
         self.title_block = int(self.meta["title_block"])
         self.dictionary = self.titles_dict.tobytes()
         self.has_affiliations = all(os.path.isfile(os.path.join(folder, name + ".npy")) for name in self.AFFILIATION_FILES)
         if self.has_affiliations:
             for name in self.AFFILIATION_FILES:
-                setattr(self, name, np.load(os.path.join(folder, name + ".npy"), mmap_mode="r"))
+                setattr(self, name, mapped(os.path.join(folder, name + ".npy")))
             self.has_affiliations = int(self.author_institution.shape[0]) == self.n_authors    # built for these authors
         self.refresh_exclusions(every=0)
 
@@ -159,8 +181,7 @@ class Graph:
                         authors.setdefault(p, set()).add(a)
             if pairs:
                 works = np.array(sorted({w for w, _ in pairs}), dtype=np.int64)
-                where = np.flatnonzero(np.isin(self.pub_work, works))          # one pass over the publications
-                pub_of = {int(self.pub_work[p]): int(p) for p in where.tolist()}
+                pub_of = self.pubs_of_works(works)                             # one pass over the publications
                 for work, orcid in pairs:
                     a, p = self.lookup(orcid), pub_of.get(work)
                     if a is not None and p is not None:
@@ -246,8 +267,35 @@ class Graph:
 
     def year(self, p):
         """Publication year, or None when unknown."""
-        y = int(self.pub_year[p])
+        y = self._year_value[bisect.bisect_right(self._year_first, p) - 1] if self.packed else int(self.pub_year[p])
         return y if y > 0 else None
+
+    def work(self, p):
+        """OpenAlex work id of publication p (the number after the W)."""
+        if self.packed:
+            return int(self.pub_work_lo[p]) | (int(self.pub_work_hi[p]) << 32)
+        return int(self.pub_work[p])
+
+    def pmid(self, p):
+        """PubMed id of publication p, 0 when it has none."""
+        if not self.packed:
+            return int(self.pub_pmid[p])
+        at = p >> 3
+        byte = int(self.pub_pmid_bits[at])
+        if not (byte >> (p & 7)) & 1:
+            return 0
+        block = p >> 9                         # the ids stand in the order of the publications: count those before p
+        before = int.from_bytes(self.pub_pmid_bits[block << 6:at].tobytes(), "little").bit_count() + (byte & ((1 << (p & 7)) - 1)).bit_count()
+        return int(self.pub_pmid_values[int(self.pub_pmid_rank[block]) + before])
+
+    def pubs_of_works(self, works):
+        """{work id: publication} for the work ids (int64 array) that are in the graph; reads every work id once."""
+        if not self.packed:
+            where = np.flatnonzero(np.isin(self.pub_work, works))
+        else:
+            where = np.flatnonzero(np.isin(self.pub_work_lo, (works & 0xFFFFFFFF).astype(np.uint32)))
+        wanted = set(works.tolist())
+        return {w: p for p in where.tolist() for w in (self.work(p),) if w in wanted}
 
     def records(self, pubs):
         """The publications as the page lists them, in the given order:
@@ -262,8 +310,8 @@ class Graph:
                 lo, hi = int(self.titles_off[b]), int(self.titles_off[b + 1])
                 records = blocks[b] = zlib.decompressobj(-15, self.dictionary).decompress(self.titles_blob[lo:hi].tobytes()).split(b"\n")
             title, _, doi = records[k].partition(b"\t")
-            pmid = int(self.pub_pmid[p])
-            out.append({"id": "W%d" % int(self.pub_work[p]), "pmid": pmid or None, "doi": doi.decode("utf-8", "replace") or None,
+            pmid = self.pmid(p)
+            out.append({"id": "W%d" % self.work(p), "pmid": pmid or None, "doi": doi.decode("utf-8", "replace") or None,
                         "title": title.decode("utf-8", "replace"), "pub_year": self.year(p)})
         return out
 

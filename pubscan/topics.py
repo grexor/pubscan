@@ -24,25 +24,46 @@ def words(text):
     return WORD_RE.findall(unidecode(text or "").lower())
 
 
+def mapped(path):
+    """The array of a .npy file, memory-mapped read-only. It is handed out as a plain array over the mapping: a piece
+    of it is then cut some ten times faster than a piece of numpy's memmap object, and pieces are cut all the time."""
+    return np.asarray(np.load(path, mmap_mode="r"))
+
+
 class Topics:
 
     FILES = ("term_off", "term_authors", "term_counts", "term_years")
     AUTHOR_FILES = ("author_off", "author_terms", "author_counts", "author_years")   # the same pairs by author (optional)
+    # format 4 (db_topics_pack.py, "runs"): the counts of a term, and the counts and years of an author, stand as runs
+    # of equal values instead of a value per pair. A term's authors are sorted by count, an author's terms by count
+    # and year, so there are few runs:
+    #   term_run_pos.npy  int64   where each run of equal counts begins in term_authors (a run ends with its term);
+    #                             one more entry at the end: the number of pairs
+    #   term_run_val.npy  uint8   the count of the run, as term_counts stored it (255 = 255 or more)
+    #   author_run_off.npy uint32 runs of author a = author_runs[off[a]:off[a+1]]
+    #   author_runs.npy   {"count": uint8, "year": uint8, "len": uint8}   as author_counts and author_years stored
+    #                             them, for `len` terms in a row
+    FILES_RUNS = ("term_off", "term_authors", "term_run_pos", "term_run_val", "term_years")
+    AUTHOR_FILES_RUNS = ("author_off", "author_terms", "author_run_off", "author_runs")
 
     def __init__(self, folder):
         self.folder = folder
-        for name in self.FILES:
-            setattr(self, name, np.load(os.path.join(folder, name + ".npy"), mmap_mode="r"))
         self.meta = json.load(open(os.path.join(folder, "meta.json")))
         self.format = int(self.meta.get("format") or 2)
-        if self.format not in (2, 3):
-            raise ValueError(f"{folder}: topic files of format {self.format}, this server reads formats 2 and 3")
-        self.packed = self.format == 3
+        if self.format not in (2, 3, 4):
+            raise ValueError(f"{folder}: topic files of format {self.format}, this server reads formats 2, 3 and 4")
+        self.packed = self.format >= 3
+        self.runs = self.format == 4
+        for name in (self.FILES_RUNS if self.runs else self.FILES):
+            setattr(self, name, mapped(os.path.join(folder, name + ".npy")))
+        if self.runs:                                                  # per term: the first of its runs of equal counts
+            self.term_run_first = np.searchsorted(self.term_run_pos, self.term_off)
         self.year_base = int(self.meta.get("year_base") or 0)         # format 3: stored year = year - year_base
-        self.has_author_layout = all(os.path.isfile(os.path.join(folder, name + ".npy")) for name in self.AUTHOR_FILES)
+        author_files = self.AUTHOR_FILES_RUNS if self.runs else self.AUTHOR_FILES
+        self.has_author_layout = all(os.path.isfile(os.path.join(folder, name + ".npy")) for name in author_files)
         if self.has_author_layout:
-            for name in self.AUTHOR_FILES:
-                setattr(self, name, np.load(os.path.join(folder, name + ".npy"), mmap_mode="r"))
+            for name in author_files:
+                setattr(self, name, mapped(os.path.join(folder, name + ".npy")))
         self._is_topic = None                                          # per term: is it a topic (see topic_profile)
         self._places = {}                                              # (term, author) -> place on the term's list (see _place)
         self.over = {}                                                 # format 3: counts of 255 or more, by array name
@@ -131,6 +152,26 @@ class Topics:
                 counts[big] = over[np.searchsorted(over_pos, positions[big])]
         return counts
 
+    def _term_runs(self, lo, hi):
+        """(first run, run after the last) of the runs of equal counts that hold the pairs lo..hi-1 of term_authors."""
+        return int(np.searchsorted(self.term_run_pos, lo, "right")) - 1, int(np.searchsorted(self.term_run_pos, hi, "left"))
+
+    def _term_counts(self, lo, hi):
+        """Counts (int32) of the pairs lo..hi-1 of term_authors."""
+        if not self.runs:
+            return self._counts("term_counts", self.term_counts[lo:hi], lo)
+        if hi <= lo:
+            return np.zeros(0, dtype=np.int32)
+        r0, r1 = self._term_runs(lo, hi)
+        lengths = np.diff(np.clip(self.term_run_pos[r0:r1 + 1], lo, hi))
+        return self._counts("term_counts", np.repeat(self.term_run_val[r0:r1], lengths), lo)
+
+    def _term_counts_at(self, at):
+        """Counts (int32) of the pairs at the positions `at` (ascending array) of term_authors."""
+        if not self.runs:
+            return self._counts("term_counts", self.term_counts[at], at)
+        return self._counts("term_counts", self.term_run_val[np.searchsorted(self.term_run_pos, at, "right") - 1], at)
+
     def _years(self, stored):
         """Years (int16, 0 = unknown) of a piece of term_years / author_years."""
         if not self.packed:
@@ -158,7 +199,7 @@ class Topics:
         lo, hi = int(self.term_off[t]), int(self.term_off[t + 1])
         if limit is not None:
             hi = min(hi, lo + limit)
-        return self._ids(self.term_authors[lo:hi]), self._counts("term_counts", self.term_counts[lo:hi], lo), self._years(self.term_years[lo:hi])
+        return self._ids(self.term_authors[lo:hi]), self._term_counts(lo, hi), self._years(self.term_years[lo:hi])
 
     def top_authors(self, t, n, year_from=None, hidden=()):
         """(number of authors, ids, counts, newest years of the first n of them) of term t, strongest first, as lists;
@@ -177,11 +218,11 @@ class Topics:
         if keep is None:
             end = min(lo + take, hi)
             places = np.arange(0, end - lo)
-            ids, counts, years = self._ids(self.term_authors[lo:end]), self._counts("term_counts", self.term_counts[lo:end], lo), self._years(self.term_years[lo:end])
+            ids, counts, years = self._ids(self.term_authors[lo:end]), self._term_counts(lo, end), self._years(self.term_years[lo:end])
         else:
             places = np.flatnonzero(keep)[:take]
             at = places + lo
-            ids, counts, years = self._ids(self.term_authors[at]), self._counts("term_counts", self.term_counts[at], at), self._years(self.term_years[at])
+            ids, counts, years = self._ids(self.term_authors[at]), self._term_counts_at(at), self._years(self.term_years[at])
         if drop:
             shown = ~np.isin(places, drop)
             ids, counts, years = ids[shown], counts[shown], years[shown]
@@ -224,16 +265,26 @@ class Topics:
         between a quarter of it and four times as many. Of more than `limit` such authors, the `limit` around those
         with exactly `count` are returned. The list of a term is sorted by count, so only that part of it is read."""
         lo, hi = int(self.term_off[t]), int(self.term_off[t + 1])
-        stored = self.term_counts
         top = 255 if self.packed else 1 << 30          # format 3 stores 255 for every count of 255 or more
-        start = lo if 4 * count >= top else self._first_below(stored, lo, hi, 4 * count + 1)
-        end = self._first_below(stored, start, hi, min(max(1, (count + 3) // 4), top))
+        if self.runs:                                  # the runs of the term: their counts and where they begin
+            r0, r1 = int(self.term_run_first[t]), int(self.term_run_first[t + 1])
+            values, begins = self.term_run_val[r0:r1], self.term_run_pos[r0:r1 + 1]
+
+            def below(a, b, value):
+                return min(b, max(a, int(begins[np.count_nonzero(values >= value)])))
+        else:
+            stored = self.term_counts
+
+            def below(a, b, value):
+                return self._first_below(stored, a, b, value)
+        start = lo if 4 * count >= top else below(lo, hi, 4 * count + 1)
+        end = below(start, hi, min(max(1, (count + 3) // 4), top))
         if end - start > limit:
-            a = self._first_below(stored, start, end, min(count + 1, top))
-            b = self._first_below(stored, a, end, min(count, top))
+            a = below(start, end, min(count + 1, top))
+            b = below(a, end, min(count, top))
             start = max(start, min((a + b) // 2 - limit // 2, end - limit))
             end = start + limit
-        return self._ids(self.term_authors[start:end]), self._counts("term_counts", self.term_counts[start:end], start)
+        return self._ids(self.term_authors[start:end]), self._term_counts(start, end)
 
     # ---- terms of an author
     def topic_profile(self, a):
@@ -251,6 +302,11 @@ class Topics:
             empty = np.zeros(0, dtype=np.int32)
             return empty, empty, empty.astype(np.int16)
         lo, hi = int(self.author_off[a]), int(self.author_off[a + 1])
+        if self.runs:
+            runs = self.author_runs[int(self.author_run_off[a]):int(self.author_run_off[a + 1])]
+            lengths = runs["len"]
+            return (self._ids(self.author_terms[lo:hi]), self._counts("author_counts", np.repeat(runs["count"], lengths), lo),
+                    self._years(np.repeat(runs["year"], lengths)))
         return self._ids(self.author_terms[lo:hi]), self._counts("author_counts", self.author_counts[lo:hi], lo), self._years(self.author_years[lo:hi])
 
 

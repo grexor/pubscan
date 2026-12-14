@@ -70,8 +70,7 @@ MAX_SUGGEST_LENGTH = 100         # "author_name" parameter
 MAX_SUGGEST_TOKENS = 8           # name/ORCID tokens used in the FTS prefix query
 MAX_TOPIC_AUTHORS = 100          # authors returned for one topic (topic_authors)
 MAX_AUTHOR_TOPICS = 100          # terms returned for one author (author_topics)
-MAX_TOPIC_SEARCH = 300           # topics and subfields returned for a text (topic_search: the list of all matching terms of the start page) ...
-MAX_KEYWORD_SEARCH = 200         # ... and keywords, those with the most publications
+MAX_TOPIC_SEARCH = 50            # terms returned for a text (topic_search: the list of the matching topics and keywords of the start page)
 DONATE_PLACES = ("banner", "footer", "about", "end")   # where on the page a donation link was clicked (donate_click, place=; for the search log)
 START_FROM = ("direct", "site", "author", "topic", "start", "back", "reload")   # where a view of the start page came from (start_view, from=; for the search log)
 START_PARTS = ("topics", "about", "list", "comments")   # the part of the start page that was asked for (start_view, part=)
@@ -865,8 +864,8 @@ class TableClass():
             terms = TOPICS.suggest(name, limit=20, max_tokens=MAX_SUGGEST_TOKENS) if TOPICS is not None and name else []
             term = next((t for t in terms if t.get("exact")), None)
             if term:
-                head = {"title": f"{term['name']}: top authors, researchers and scientific discovery | pubScan",
-                        "description": f"Top researchers and scientific discovery in {term['name']} ({pages_module.topic_kind_label(term)}): the authors publishing most on the topic, ranked by number of "
+                head = {"title": f"{term['name']}: top authors and researchers | pubScan",
+                        "description": f"Top researchers in {term['name']} ({pages_module.topic_kind_label(term)}): the authors publishing most on the topic, ranked by number of "
                                        f"publications, out of {term['n_authors']:,} researchers and {term['n_pubs']:,} publications. Open their co-authorship networks on pubScan.",
                         "url": SITE_URL + pages_module.topic_path(term["name"])}
                 if not self.pars.get("since"):   # the list of an "active since" address is fetched by the page
@@ -882,9 +881,9 @@ class TableClass():
                     name = GRAPH.name(aid)
                     affiliation = GRAPH.affiliation(aid)
                     place = f" ({affiliation[0]})" if affiliation else ""
-                    head = {"title": f"{name}: co-authorship network, papers and collaborators | pubScan scientific discovery",
+                    head = {"title": f"{name}: co-authorship network, papers and scientific collaboration network | pubScan",
                             "description": f"The collaboration network of {name}{place}: {n:,} publication{'s' if n != 1 else ''}, co-authors and collaborators, "
-                                           f"with their clusters, topics and joint papers. An interactive co-authorship network (research network, publication network) from OpenAlex and ORCID data, on pubScan, a scientific discovery tool.",
+                                           f"with their clusters, topics and joint papers. An interactive co-authorship network (research network, publication network) from OpenAlex and ORCID data, on pubScan.",
                             "url": SITE_URL + pages_module.author_path(name, GRAPH.orcid(aid))}
                     shown = pubs[:MAX_PUBS_PER_AUTHOR].tolist()
                     coauthors, n_coauthors = self.top_coauthors(aid, MAX_PAGE_COAUTHORS)
@@ -1102,13 +1101,13 @@ class TableClass():
 
     def topic_search(self):
         """All terms (topics, subfields, keywords) matching a text as the suggestions match it, best first:
-        {"q", "n": their number, "terms": the first MAX_TOPIC_SEARCH topics and subfields and the first
-        MAX_KEYWORD_SEARCH keywords of them}. For the list of the start page."""
+        {"q", "n": their number, "terms": the best MAX_TOPIC_SEARCH of them, topics and subfields before
+        keywords}. For the list of the start page."""
         if TOPICS is None:
             raise BadRequest("topic search is not available on this server")
         text = self.pars.get("q", "")[:MAX_SUGGEST_LENGTH]
-        n, terms = TOPICS.search(text, limit=None, max_tokens=MAX_SUGGEST_TOKENS)
-        terms = [t for t in terms if t["kind"] != "keyword"][:MAX_TOPIC_SEARCH] + [t for t in terms if t["kind"] == "keyword"][:MAX_KEYWORD_SEARCH]
+        n, terms = TOPICS.search(text, limit=MAX_TOPIC_SEARCH, max_tokens=MAX_SUGGEST_TOKENS)
+        terms = [t for t in terms if t["kind"] != "keyword"] + [t for t in terms if t["kind"] == "keyword"]
         return [self.return_string(json.dumps({"q": text, "n": n, "terms": terms}, separators=(",", ":")))]
 
     def topic_index(self):

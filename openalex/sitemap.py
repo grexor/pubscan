@@ -2,10 +2,12 @@
 
 usage: python sitemap.py [graph folder [topics folder [output folder]]]      (defaults: graph topics ../web)
 
-Listed are the start page, the page /find-collaborators, the list of every topic and subfield (/topic/<Name>), the
+Listed are the start page, the list of every topic and subfield (/topic/<Name>), the
 list of every keyword with at least KEYWORD_AUTHORS authors (the same address; sitemap_keywords_<n>.xml), and the
-network of every author with at least MIN_PUBS publications (/<Name>_<ORCID>, the address the page itself uses): first
-the TOP authors publishing most on each topic or subfield, then the others, those with most publications first. Hidden authors (hidden_authors.tab) are left out. A sitemap file holds at most 50,000 addresses, so the
+network of the TOP authors publishing most on each topic or subfield (/<Name>_<ORCID>, the address the page itself
+uses). With ALL_AUTHORS=1 in the environment every other author with at least MIN_PUBS publications follows, those with
+most publications first (5.6 million addresses: listed from 12 to 14 December 2026 and taken back, the other authors
+are reached through the links of the pages). Hidden authors (hidden_authors.tab) are left out. A sitemap file holds at most 50,000 addresses, so the
 authors are spread over several files; sitemap.xml is the index of all of them and is what robots.txt names.
 """
 import json
@@ -21,7 +23,8 @@ graph_dir = sys.argv[1] if len(sys.argv) > 1 else "graph"
 topics_dir = sys.argv[2] if len(sys.argv) > 2 else "topics"
 out_dir = sys.argv[3] if len(sys.argv) > 3 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web")
 SITE = "https://pubscan.org"
-TOP = 10                   # authors per topic listed first
+TOP = 10                   # authors per topic
+ALL_AUTHORS = os.environ.get("ALL_AUTHORS") == "1"   # the long list, see above
 MIN_PUBS = int(os.environ.get("MIN_PUBS", 10))   # an author with fewer publications is not listed (a page with little on it);
                            # the server sends an author's page with its publications, topics and co-authors as text
 KEYWORD_AUTHORS = 100      # a keyword with fewer authors is not listed (a short list says little)
@@ -63,10 +66,11 @@ for t, rec in enumerate(terms):
         if a not in seen:
             seen.add(a)
             authors.append(a)
-authors = [a for a in authors if n_pubs[a] >= MIN_PUBS]
-others = np.flatnonzero(n_pubs >= MIN_PUBS)
-others = others[np.argsort(-n_pubs[others], kind="stable")]                    # most publications first
-authors += [a for a in others.tolist() if a not in seen]
+if ALL_AUTHORS:
+    authors = [a for a in authors if n_pubs[a] >= MIN_PUBS]
+    others = np.flatnonzero(n_pubs >= MIN_PUBS)
+    others = others[np.argsort(-n_pubs[others], kind="stable")]                # most publications first
+    authors += [a for a in others.tolist() if a not in seen]
 listed = {url.lower() for url in topic_urls}          # a keyword named like a topic shares its address
 keyword_urls = []
 for rec in sorted((r for r in terms if r["kind"] == "keyword" and r["n_authors"] >= KEYWORD_AUTHORS), key=lambda r: -r["n_authors"]):
@@ -96,7 +100,7 @@ for old in os.listdir(out_dir):                      # files of an earlier, long
     if old.startswith("sitemap_") and old.endswith(".xml"):
         os.remove(os.path.join(out_dir, old))
 files = ["sitemap_topics.xml"]
-write(files[0], [SITE + "/", SITE + "/find-collaborators"] + topic_urls)
+write(files[0], [SITE + "/"] + topic_urls)
 for k in range(0, len(keyword_urls), PER_FILE):
     files.append(f"sitemap_keywords_{k // PER_FILE + 1}.xml")
     write(files[-1], keyword_urls[k:k + PER_FILE])

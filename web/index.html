@@ -1569,8 +1569,8 @@
                                     {
                                         const center_node = nodes_all.find(node => String(node.id).toUpperCase() === String(current_center).toUpperCase());
                                         if (center_node) {
-                                            set_page_head(center_node.label + ": co-authorship network, papers and collaborators | pubScan scientific discovery",
-                                                "The collaboration network of " + center_node.label + (center_node.aff ? " (" + center_node.aff + ")" : "") + ": publications, co-authors and collaborators, with their clusters, topics and joint papers. An interactive co-authorship network (research network, publication network) from OpenAlex and ORCID data, on pubScan, a scientific discovery tool.",
+                                            set_page_head(center_node.label + ": co-authorship network, papers and scientific collaboration network | pubScan",
+                                                "The collaboration network of " + center_node.label + (center_node.aff ? " (" + center_node.aff + ")" : "") + ": publications, co-authors and collaborators, with their clusters, topics and joint papers. An interactive co-authorship network (research network, publication network) from OpenAlex and ORCID data, on pubScan.",
                                                 "/" + encodeURIComponent((center_node.label + " " + center_node.id).replace(/ /g, "_")));
                                         }
                                     }
@@ -1742,7 +1742,7 @@
                     + format_count(rec.term.n_pubs) + ' publications<span class="ac_long"> · show the top authors</span></span>';
             } else if (rec.type === "all_topics") {
                 item.classList.add("ac_all_topics");
-                item.innerHTML = '<i class="fas fa-list"></i>' + (rec.n === 1 ? '1 topic or keyword' : 'All ' + format_count(rec.n) + ' topics and keywords') + ' matching “' + esc(rec.label) + '”';
+                item.innerHTML = '<i class="fas fa-list"></i>' + (rec.n === 1 ? '1 topic or keyword' : rec.n > 50 ? 'Top 50 of ' + format_count(rec.n) + ' topics and keywords' : 'All ' + format_count(rec.n) + ' topics and keywords') + ' matching “' + esc(rec.label) + '”';
             } else if (rec.type === "all_authors") {
                 item.classList.add("ac_all_topics", "ac_all_authors");
                 item.innerHTML = '<i class="fas fa-users"></i>' + (rec.n === 1 ? 'Show the author' : rec.n > 50 ? 'Show the top 50 of ' + format_count(rec.n) + ' authors' : 'Show all ' + format_count(rec.n) + ' authors') + ' matching “' + esc(rec.label) + '”';
@@ -2261,7 +2261,7 @@
     body.mobile .splash_grid { grid-template-columns: 1fr; }
     body.mobile .splash_div, body.mobile .splash_mobile_div { max-height: none; }
 
-    /* start page: what pubScan is and how to read a network (the same content as the text pages, pubscan_pages.css) */
+    /* start page: what pubScan is and how to read a network */
     #div_splash.splash_div, #div_splash.splash_mobile_div { display: block; background: #fafafa; text-align: left; border: none; border-radius: 0; }
     #div_splash.splash_div::before { display: none; }
     #div_splash .ab_about { font-family: 'Source Sans 3', 'Source Sans Pro', 'Segoe UI', Helvetica, Arial, sans-serif; color: #555555; font-size: 16px; line-height: 1.55; }
@@ -3077,7 +3077,7 @@ function swap_pub_mobile() {
     <div class="ab_cards ab_three">
         <div class="ab_card"><h3>See your own network</h3><p>Check who you have published with over the years, and share the picture with one link.</p></div>
         <div class="ab_card"><h3>Get to know a researcher</h3><p>Before a talk, a review or a job interview: see the collaborators and communities a scientist works in.</p></div>
-        <div class="ab_card"><h3>Find people in a field</h3><p>Search a research topic to get the authors publishing most on it, and <a href="/find-collaborators">discover possible collaborators</a>, or browse <a class="tb_go" href="#topics">all topics by field</a>.</p></div>
+        <div class="ab_card"><h3>Find people in a field</h3><p>Search a research topic to get the authors publishing most on it, and discover possible collaborators, or browse <a class="tb_go" href="#topics">all topics by field</a>.</p></div>
     </div>
 </div>
 <div class="ab_section">
@@ -3437,7 +3437,7 @@ function swap_pub_mobile() {
                 + '<td class="num topics_year' + (a.year && a.year < recent ? ' old' : '') + '">' + (a.year ? esc(String(a.year)) : "") + '</td></tr>';
         });
         results.innerHTML = html + '</table>';
-        set_page_head(t.name + ": top authors, researchers and scientific discovery | pubScan", "Top researchers and scientific discovery in " + t.name + ": the authors publishing most on the topic, ranked by number of publications, out of "
+        set_page_head(t.name + ": top authors and researchers | pubScan", "Top researchers in " + t.name + ": the authors publishing most on the topic, ranked by number of publications, out of "
             + format_count(t.n_authors) + " researchers and " + format_count(t.n_pubs) + " publications. Open their co-authorship networks on pubScan.", topic_url(t.name, ""));
         document.getElementById("div_graph_title").innerHTML = graph_title_html(t.name, "top authors" + (since ? " (active since " + since + ")" : ""));
         if (!handling_popstate) {
@@ -3543,7 +3543,7 @@ function swap_pub_mobile() {
                 + '<table><colgroup><col style="width: ' + (narrow ? 30 : 38) + 'px"><col>' + (narrow ? '' : '<col style="width: 32%">') + '<col style="width: ' + (narrow ? 96 : 150) + 'px">' + (narrow ? '' : '<col style="width: 92px">') + '</colgroup>'
                 + '<tr><th class="num">#</th><th>Topic or keyword</th>' + (narrow ? '' : '<th>Kind</th>') + '<th class="num">Publications</th>' + (narrow ? '' : '<th class="num">Authors</th>') + '</tr>'
                 + rows + '</table>'
-                + (n > found.terms.length ? '<div class="tb_more">Of the keywords, those with the most publications are listed: type another word into the search box to narrow the list.</div>' : '');
+                + (n > found.terms.length ? '<div class="tb_more">The ' + found.terms.length + ' with the most publications are listed: type another word into the search box to narrow the list.</div>' : '');
             return;
         }
         box.classList.remove("hidden");

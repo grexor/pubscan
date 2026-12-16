@@ -451,6 +451,8 @@ class TableClass():
         self.start = start_response
         self.ip = client_ip(environ)
         self.pars = self.parse_fields(environ)
+        self.status = "200 OK"      # a handler may set another status for its answer (page: 404 for an address that names nobody) ...
+        self.status_headers = []    # ... and headers that go with that status
 
     def parse_fields(self, environ):
         """Parameters come from the query string only; request bodies are never read.
@@ -492,8 +494,11 @@ class TableClass():
         if action in ("get_likes", "like", "unlike", "donate_click", "start_view", "use", "get_comments", "comment"):
             headers.append(('Cache-Control', 'no-store'))
 
-        if method == "HEAD": # headers only, no work
-            self.start("200 OK", headers)
+        if method == "HEAD": # headers only, no work. Only a page is put together (and not sent), so that its address
+            # gets the status a GET gets (404 for an address that names nobody); HEAD requests are rare
+            if action == "page":
+                self.page()
+            self.start(self.status, headers + self.status_headers)
             return
 
         slot = False
@@ -517,7 +522,7 @@ class TableClass():
             except Busy:
                 yield from self.error("503 Service Unavailable", "the server is busy, please retry in a few seconds", [("Retry-After", "5")])
                 return
-            self.start("200 OK", headers)
+            self.start(self.status, headers + self.status_headers)
             yield from body
         finally:
             if slot: # also runs when the client disconnects (the generator is closed)
@@ -853,7 +858,10 @@ class TableClass():
         co-authors of an author, with links to the pages of those authors and topics (see pages.py). Search engines,
         link previews and programs that run no scripts then see different pages, connected by links, instead of one
         empty page under millions of addresses; in a browser the scripts of the page take over as before. An
-        address that names nobody is answered with the plain page, marked noindex."""
+        address that names nobody (no such topic; no such ORCID iD, or one that is hidden or has no publication) is
+        answered with the plain page, marked noindex, and with the status 404 Not Found: a search engine then drops
+        the address instead of keeping it as one more copy of the start page. While the data that would tell is not
+        loaded the status is 503 (try again later), because nothing is known about the address then."""
         path = urllib.parse.unquote(self.pars.get("path", ""))[:MAX_AUTHOR_LENGTH + 40].strip("/")
         template = page_template()
         head, slots = None, None
@@ -861,8 +869,7 @@ class TableClass():
             head = {"url": SITE_URL + "/"}
         elif path.startswith("topic/"):
             name = path[len("topic/"):].replace("_", " ").strip()
-            terms = TOPICS.suggest(name, limit=20, max_tokens=MAX_SUGGEST_TOKENS) if TOPICS is not None and name else []
-            term = next((t for t in terms if t.get("exact")), None)
+            term = TOPICS.named(name) if TOPICS is not None else None   # (the whole name: a suggestion is made from its first words only)
             if term:
                 head = {"title": f"{term['name']}: top authors and researchers | pubScan",
                         "description": f"Top researchers in {term['name']} ({pages_module.topic_kind_label(term)}): the authors publishing most on the topic, ranked by number of "
@@ -897,6 +904,10 @@ class TableClass():
                         "n_coauthors": n_coauthors, "topics": topics, "n_topics": n_topics})
         if path != "" and slots is None:   # another address (a topic list "active since", an address that names nobody): without the text of the start page as well
             slots = {"start_text": ""}
+        if path != "" and head is None:    # the address names nobody: not found (or not known now: the data is not loaded)
+            unknown = TOPICS is None if path.startswith("topic/") else GRAPH is None
+            self.status = "503 Service Unavailable" if unknown else "404 Not Found"
+            self.status_headers = [("Retry-After", "300")] if unknown else []
         if TOPICS is not None:   # the topic browser of the start page (it is part of every page: the start page is shown when the search field is emptied)
             slots = dict(slots or {}, **pages_module.topic_browser_slots(topic_index()[0]))
         text = pages_module.with_head(template.render(slots), head, index=head is not None)

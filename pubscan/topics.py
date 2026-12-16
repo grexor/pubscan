@@ -121,6 +121,17 @@ class Topics:
         found = [t for t in hits.tolist() if self.terms[t]["n_authors"] > 0]
         return len(found), [dict(self.term_record(t), exact=t in exact) for t in sorted(found, key=rank)[:limit]]
 
+    def named(self, text):
+        """The term whose name is the text, compared as words (case and punctuation do not count), or None: of
+        several terms with these words the one suggest() puts first. Unlike suggest() it takes the whole text,
+        however many words it has, and nothing but an exact name: it tells whether an address names a term."""
+        typed = words(text)
+        ids = [t for t in self.exact.get(" ".join(typed), ()) if self.terms[t]["n_authors"] > 0] if typed else []
+        if not ids:
+            return None
+        best = min(ids, key=lambda t: (-self.terms[t]["n_pubs"], KIND_RANK.get(self.terms[t]["kind"], 9)))
+        return dict(self.term_record(best), exact=True)
+
     def term_record(self, t):
         rec = self.terms[t]
         return {"term": t, "name": rec["name"], "kind": rec["kind"], "subfield": rec["subfield"], "field": rec["field"],

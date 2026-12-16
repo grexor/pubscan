@@ -114,7 +114,7 @@ class Template:
 def with_head(text, head, index=True):
     """The page with title, description, canonical address and Open Graph fields from head ({"title",
     "description", "url", optionally "image" and "image_alt": the picture of a link preview; without a title only the canonical address is set). index False marks the page noindex
-    (an address that names nobody, the list of a keyword, an author with few publications: see page() of index.py).
+    (an address that names nobody, the list of a keyword, an author without a co-author: see page() of index.py).
     Only whole tags that the file is known to contain are replaced."""
     if not index:
         text = text.replace('<meta name="robots" content="index, follow">', '<meta name="robots" content="noindex, follow">', 1)

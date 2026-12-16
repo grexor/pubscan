@@ -7,11 +7,12 @@ publishing most on each topic or subfield (/<Name>_<ORCID>, the address the page
 least MIN_PUBS publications. With ALL_AUTHORS=1 in the environment every other author with at least MIN_PUBS
 publications follows, those with most publications first (5.6 million addresses: listed from 12 to 14 December 2026
 and taken back, the other authors are reached through the links of the pages). Only pages that the server lets search
-engines keep are listed: it marks the list of a keyword and the page of an author with fewer than MIN_INDEX_PUBS
-publications noindex (page() of pubscan/index.py; the keyword lists were listed from 9 to 16 December 2026), so
-MIN_PUBS is never taken lower than that number. Hidden authors (hidden_authors.tab) are left out. A sitemap file holds
-at most 50,000 addresses, so the authors are spread over several files; sitemap.xml is the index of all of them and is
-what robots.txt names.
+engines keep are listed: it marks the list of a keyword and the page of an author without a network noindex (page() of
+pubscan/index.py; the keyword lists were listed from 9 to 16 December 2026). An author without a network has no
+co-author in the data, the network is a single node: has_coauthor() asks the graph as the server reads it
+(pubscan/graph.py, with the exclusions and the hidden authors). Hidden authors (hidden_authors.tab) are left out. A
+sitemap file holds at most 50,000 addresses, so the authors are spread over several files; sitemap.xml is the index of
+all of them and is what robots.txt names.
 """
 import json
 import os
@@ -22,15 +23,18 @@ from xml.sax.saxutils import escape
 
 import numpy as np
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from pubscan import graph as graph_module      # the graph as the server reads it
+
 graph_dir = sys.argv[1] if len(sys.argv) > 1 else "graph"
 topics_dir = sys.argv[2] if len(sys.argv) > 2 else "topics"
 out_dir = sys.argv[3] if len(sys.argv) > 3 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web")
 SITE = "https://pubscan.org"
 TOP = 10                   # authors per topic
 ALL_AUTHORS = os.environ.get("ALL_AUTHORS") == "1"   # the long list, see above
-MIN_INDEX_PUBS = 10        # the number of pubscan/index.py: the server marks the page of an author with fewer publications noindex
-MIN_PUBS = max(int(os.environ.get("MIN_PUBS", MIN_INDEX_PUBS)), MIN_INDEX_PUBS)   # an author with fewer publications is not listed
-                           # (a page with little on it); the server sends an author's page with its publications, topics and co-authors as text
+MIN_PUBS = int(os.environ.get("MIN_PUBS", 10))   # an author with fewer publications is not listed (a page with little on it);
+                           # the server sends an author's page with its publications, topics and co-authors as text
+NEWEST = 200               # the network of an author shows the co-authors of the newest 200 publications (top_coauthors of pubscan/index.py)
 PER_FILE = 45_000
 HIDDEN = os.environ.get("HIDDEN") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "hidden_authors.tab")
 
@@ -43,6 +47,7 @@ terms = json.load(open(os.path.join(topics_dir, "terms.json"), encoding="utf-8")
 term_off = np.load(os.path.join(topics_dir, "term_off.npy"), mmap_mode="r")
 term_authors = np.load(os.path.join(topics_dir, "term_authors.npy"), mmap_mode="r")
 n_pubs = np.diff(np.asarray(np.load(os.path.join(graph_dir, "author_pubs_off.npy"), mmap_mode="r")).astype(np.int64))
+G = graph_module.load(graph_dir)
 
 hidden = set()
 if os.path.exists(HIDDEN):
@@ -50,6 +55,15 @@ if os.path.exists(HIDDEN):
         cells = line.split("#")[0].split()
         if cells:
             hidden.add(cells[0].rsplit("/", 1)[-1].upper())
+
+
+def has_coauthor(a):
+    """True if author a has a network: somebody else of the data is an author of one of the newest NEWEST publications.
+    The server marks the page of an author without one noindex (page() of pubscan/index.py), so it is not listed."""
+    for p in G.pubs(a)[:NEWEST].tolist():
+        if (G.authors(p) != a).any():
+            return True
+    return False
 
 
 def address(*parts):
@@ -69,11 +83,11 @@ for t, rec in enumerate(terms):
         if a not in seen:
             seen.add(a)
             authors.append(a)
-authors = [a for a in authors if n_pubs[a] >= MIN_PUBS]
+authors = [a for a in authors if n_pubs[a] >= MIN_PUBS and has_coauthor(a)]
 if ALL_AUTHORS:
     others = np.flatnonzero(n_pubs >= MIN_PUBS)
     others = others[np.argsort(-n_pubs[others], kind="stable")]                # most publications first
-    authors += [a for a in others.tolist() if a not in seen]
+    authors += [a for a in others.tolist() if a not in seen and has_coauthor(a)]
 author_urls = []
 for a in authors:
     orcid = orcids[a].decode("utf-8")

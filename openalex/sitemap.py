@@ -2,13 +2,16 @@
 
 usage: python sitemap.py [graph folder [topics folder [output folder]]]      (defaults: graph topics ../web)
 
-Listed are the start page, the list of every topic and subfield (/topic/<Name>), the
-list of every keyword with at least KEYWORD_AUTHORS authors (the same address; sitemap_keywords_<n>.xml), and the
-network of the TOP authors publishing most on each topic or subfield (/<Name>_<ORCID>, the address the page itself
-uses). With ALL_AUTHORS=1 in the environment every other author with at least MIN_PUBS publications follows, those with
-most publications first (5.6 million addresses: listed from 12 to 14 December 2026 and taken back, the other authors
-are reached through the links of the pages). Hidden authors (hidden_authors.tab) are left out. A sitemap file holds at most 50,000 addresses, so the
-authors are spread over several files; sitemap.xml is the index of all of them and is what robots.txt names.
+Listed are the start page, the list of every topic and subfield (/topic/<Name>), and the network of the TOP authors
+publishing most on each topic or subfield (/<Name>_<ORCID>, the address the page itself uses), those of them with at
+least MIN_PUBS publications. With ALL_AUTHORS=1 in the environment every other author with at least MIN_PUBS
+publications follows, those with most publications first (5.6 million addresses: listed from 12 to 14 December 2026
+and taken back, the other authors are reached through the links of the pages). Only pages that the server lets search
+engines keep are listed: it marks the list of a keyword and the page of an author with fewer than MIN_INDEX_PUBS
+publications noindex (page() of pubscan/index.py; the keyword lists were listed from 9 to 16 December 2026), so
+MIN_PUBS is never taken lower than that number. Hidden authors (hidden_authors.tab) are left out. A sitemap file holds
+at most 50,000 addresses, so the authors are spread over several files; sitemap.xml is the index of all of them and is
+what robots.txt names.
 """
 import json
 import os
@@ -25,9 +28,9 @@ out_dir = sys.argv[3] if len(sys.argv) > 3 else os.path.join(os.path.dirname(os.
 SITE = "https://pubscan.org"
 TOP = 10                   # authors per topic
 ALL_AUTHORS = os.environ.get("ALL_AUTHORS") == "1"   # the long list, see above
-MIN_PUBS = int(os.environ.get("MIN_PUBS", 10))   # an author with fewer publications is not listed (a page with little on it);
-                           # the server sends an author's page with its publications, topics and co-authors as text
-KEYWORD_AUTHORS = 100      # a keyword with fewer authors is not listed (a short list says little)
+MIN_INDEX_PUBS = 10        # the number of pubscan/index.py: the server marks the page of an author with fewer publications noindex
+MIN_PUBS = max(int(os.environ.get("MIN_PUBS", MIN_INDEX_PUBS)), MIN_INDEX_PUBS)   # an author with fewer publications is not listed
+                           # (a page with little on it); the server sends an author's page with its publications, topics and co-authors as text
 PER_FILE = 45_000
 HIDDEN = os.environ.get("HIDDEN") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "hidden_authors.tab")
 
@@ -66,18 +69,11 @@ for t, rec in enumerate(terms):
         if a not in seen:
             seen.add(a)
             authors.append(a)
+authors = [a for a in authors if n_pubs[a] >= MIN_PUBS]
 if ALL_AUTHORS:
-    authors = [a for a in authors if n_pubs[a] >= MIN_PUBS]
     others = np.flatnonzero(n_pubs >= MIN_PUBS)
     others = others[np.argsort(-n_pubs[others], kind="stable")]                # most publications first
     authors += [a for a in others.tolist() if a not in seen]
-listed = {url.lower() for url in topic_urls}          # a keyword named like a topic shares its address
-keyword_urls = []
-for rec in sorted((r for r in terms if r["kind"] == "keyword" and r["n_authors"] >= KEYWORD_AUTHORS), key=lambda r: -r["n_authors"]):
-    url = address("topic", rec["name"])
-    if url.lower() not in listed:
-        listed.add(url.lower())
-        keyword_urls.append(url)
 author_urls = []
 for a in authors:
     orcid = orcids[a].decode("utf-8")
@@ -96,14 +92,11 @@ def write(name, urls):
     os.replace(os.path.join(out_dir, name + ".tmp"), os.path.join(out_dir, name))
 
 
-for old in os.listdir(out_dir):                      # files of an earlier, longer list
+for old in os.listdir(out_dir):                      # files of an earlier, longer list (more authors, the keyword lists)
     if old.startswith("sitemap_") and old.endswith(".xml"):
         os.remove(os.path.join(out_dir, old))
 files = ["sitemap_topics.xml"]
 write(files[0], [SITE + "/"] + topic_urls)
-for k in range(0, len(keyword_urls), PER_FILE):
-    files.append(f"sitemap_keywords_{k // PER_FILE + 1}.xml")
-    write(files[-1], keyword_urls[k:k + PER_FILE])
 for k in range(0, len(author_urls), PER_FILE):
     files.append(f"sitemap_authors_{k // PER_FILE + 1}.xml")
     write(files[-1], author_urls[k:k + PER_FILE])
@@ -113,4 +106,4 @@ with open(os.path.join(out_dir, "sitemap.xml.tmp"), "w", encoding="utf-8") as f:
         f.write(f"<sitemap><loc>{SITE}/{name}</loc><lastmod>{today}</lastmod></sitemap>\n")
     f.write("</sitemapindex>\n")
 os.replace(os.path.join(out_dir, "sitemap.xml.tmp"), os.path.join(out_dir, "sitemap.xml"))
-print(f"Sitemap written to {out_dir}: {len(topic_urls):,} topic lists, {len(keyword_urls):,} keyword lists and {len(author_urls):,} author networks in {len(files)} files, {time.time() - t0:.0f}s")
+print(f"Sitemap written to {out_dir}: {len(topic_urls):,} topic lists and {len(author_urls):,} author networks in {len(files)} files, {time.time() - t0:.0f}s")

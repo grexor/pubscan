@@ -71,6 +71,10 @@ MAX_SUGGEST_TOKENS = 8           # name/ORCID tokens used in the FTS prefix quer
 MAX_TOPIC_AUTHORS = 100          # authors returned for one topic (topic_authors)
 MAX_AUTHOR_TOPICS = 100          # terms returned for one author (author_topics)
 MAX_TOPIC_SEARCH = 50            # terms returned for a text (topic_search: the list of the matching topics and keywords of the start page)
+# Which pages search engines are asked to keep (action page). The others are sent as before, to everybody, but marked
+# noindex: they have little of their own on them, and there are millions of them. openalex/sitemap.py lists none of them.
+MIN_INDEX_PUBS = 10              # the page of an author with fewer publications is marked noindex (the same number as MIN_PUBS of sitemap.py)
+INDEXED_KINDS = {"topic", "subfield"}   # the list of a topic or a subfield is indexed, the list of a keyword is marked noindex
 DONATE_PLACES = ("banner", "footer", "about", "end")   # where on the page a donation link was clicked (donate_click, place=; for the search log)
 START_FROM = ("direct", "site", "author", "topic", "start", "back", "reload")   # where a view of the start page came from (start_view, from=; for the search log)
 START_PARTS = ("topics", "about", "list", "comments")   # the part of the start page that was asked for (start_view, part=)
@@ -861,10 +865,12 @@ class TableClass():
         address that names nobody (no such topic; no such ORCID iD, or one that is hidden or has no publication) is
         answered with the plain page, marked noindex, and with the status 404 Not Found: a search engine then drops
         the address instead of keeping it as one more copy of the start page. While the data that would tell is not
-        loaded the status is 503 (try again later), because nothing is known about the address then."""
+        loaded the status is 503 (try again later), because nothing is known about the address then. Two kinds of
+        pages are sent whole and with the status 200, but marked noindex as well: the page of an author with fewer
+        than MIN_INDEX_PUBS publications, and the list of a keyword (an address that no topic or subfield shares)."""
         path = urllib.parse.unquote(self.pars.get("path", ""))[:MAX_AUTHOR_LENGTH + 40].strip("/")
         template = page_template()
-        head, slots = None, None
+        head, slots, index = None, None, True
         if path == "":   # the start page
             head = {"url": SITE_URL + "/"}
         elif path.startswith("topic/"):
@@ -875,6 +881,7 @@ class TableClass():
                         "description": f"Top researchers in {term['name']} ({pages_module.topic_kind_label(term)}): the authors publishing most on the topic, ranked by number of "
                                        f"publications, out of {term['n_authors']:,} researchers and {term['n_pubs']:,} publications. Open their co-authorship networks on pubScan.",
                         "url": SITE_URL + pages_module.topic_path(term["name"])}
+                index = bool(TOPICS.named_kinds(name) & INDEXED_KINDS)   # the address of a topic or a subfield (a keyword named alike shares it): not the list of a keyword alone
                 if not self.pars.get("since"):   # the list of an "active since" address is fetched by the page
                     slots = pages_module.topic_slots(term, self.topic_authors_data(term["term"]), datetime.date.today().year)
         elif GRAPH is not None:
@@ -892,6 +899,7 @@ class TableClass():
                             "description": f"The collaboration network of {name}{place}: {n:,} publication{'s' if n != 1 else ''}, co-authors and collaborators, "
                                            f"with their clusters, topics and joint papers. An interactive co-authorship network (research network, publication network) from OpenAlex and ORCID data, on pubScan.",
                             "url": SITE_URL + pages_module.author_path(name, GRAPH.orcid(aid))}
+                    index = n >= MIN_INDEX_PUBS
                     shown = pubs[:MAX_PUBS_PER_AUTHOR].tolist()
                     coauthors, n_coauthors = self.top_coauthors(aid, MAX_PAGE_COAUTHORS)
                     if card_module is not None and coauthors:   # the picture a link preview shows: the network of this author (action card)
@@ -910,7 +918,7 @@ class TableClass():
             self.status_headers = [("Retry-After", "300")] if unknown else []
         if TOPICS is not None:   # the topic browser of the start page (it is part of every page: the start page is shown when the search field is emptied)
             slots = dict(slots or {}, **pages_module.topic_browser_slots(topic_index()[0]))
-        text = pages_module.with_head(template.render(slots), head, index=head is not None)
+        text = pages_module.with_head(template.render(slots), head, index=head is not None and index)
         return [self.return_string(text)]
 
     def card(self):

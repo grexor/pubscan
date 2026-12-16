@@ -132,6 +132,11 @@ class Topics:
         best = min(ids, key=lambda t: (-self.terms[t]["n_pubs"], KIND_RANK.get(self.terms[t]["kind"], 9)))
         return dict(self.term_record(best), exact=True)
 
+    def named_kinds(self, text):
+        """The kinds ("topic", "subfield", "keyword") of all the terms whose name is the text, compared as named()
+        compares: terms named alike share one address (/topic/<name>), which shows the term that named() gives."""
+        return {self.terms[t]["kind"] for t in self.exact.get(" ".join(words(text)), ()) if self.terms[t]["n_authors"] > 0}
+
     def term_record(self, t):
         rec = self.terms[t]
         return {"term": t, "name": rec["name"], "kind": rec["kind"], "subfield": rec["subfield"], "field": rec["field"],

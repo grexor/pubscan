@@ -170,6 +170,53 @@ if not search_log.handlers:
     _handler.setFormatter(logging.Formatter("%(message)s"))
     search_log.addHandler(_handler)
 
+# page log: one line per request for a page (action page), with the request headers that tell a browser from a program
+# that only calls itself one (pages.log next to the search log; a browser sends Sec-Fetch-*, Accept-Language and, if it
+# is Chrome, sec-ch-ua with every page it opens). Tab separated: time, address, method, path, Sec-Fetch-Mode, -Site,
+# -Dest, -User, sec-ch-ua, Accept-Language, Accept, Accept-Encoding, Upgrade-Insecure-Requests, referrer, User-Agent,
+# the names of all request headers, and the verdict: "ok" or why the request was refused (see posing()). Rotated at
+# 200 MB, about a day is kept. db/staging/crawler_daily.py reads it for the daily report.
+pages_log = logging.getLogger("pubscan.pages")
+pages_log.setLevel(logging.INFO)
+pages_log.propagate = False
+if not pages_log.handlers:
+    try:
+        _handler = logging.handlers.RotatingFileHandler(os.path.join(os.path.dirname(log_filename), "pages.log"), maxBytes=200 * 1024 * 1024, backupCount=4, encoding="utf-8")
+    except OSError:
+        _handler = logging.NullHandler()
+    _handler.setFormatter(logging.Formatter("%(message)s"))
+    pages_log.addHandler(_handler)
+
+# Programs that pose as browsers. They fetch pages only (never a script or a data call), from thousands of addresses,
+# and were three quarters of all requests in December 2026; a crawler that names itself is not touched. A page request
+# is refused when the User-Agent says Chrome or Firefox and the request is not what that browser sends (posing()).
+REFUSE_POSING = True
+KNOWN_FOR = 1800                 # seconds an address stays known after its last request (rule "unknown-referrer")
+REFUSED_PAGE = ("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"robots\" content=\"noindex\"><title>pubScan</title></head>"
+                "<body style=\"font-family: sans-serif; margin: 3em\"><p>pubScan could not tell this request from an automated one.</p>"
+                "<p><a href=\"\">Load the page again</a>, or write to the address on <a href=\"https://pubscan.org/\">pubscan.org</a> if this keeps happening.</p></body></html>")
+
+
+class RecentAddresses:
+    """Addresses that asked for anything within the last KNOWN_FOR seconds (in memory, forgotten at a restart)."""
+    def __init__(self):
+        self.last, self.lock = {}, threading.Lock()
+
+    def touch(self, ip):
+        """Note a request of the address; True if it was known already."""
+        now = time.monotonic()
+        before = self.last.get(ip)
+        self.last[ip] = now
+        if len(self.last) > 300000 and self.lock.acquire(blocking=False):
+            try:
+                self.last = {a: t for a, t in list(self.last.items()) if now - t < KNOWN_FOR}
+            finally:
+                self.lock.release()
+        return before is not None and now - before < KNOWN_FOR
+
+
+recent_addresses = RecentAddresses()
+
 class BadRequest(Exception):
     pass
 
@@ -451,6 +498,43 @@ class TableClass():
             mark += f" [agent {re.sub(r'[^ -Z^-~]', '', self.environ.get('HTTP_USER_AGENT', ''))[:200]}]"
         search_log.info(f"{datetime.datetime.now()} [{self.ip}]{mark}: {clean_for_log(message)}")
 
+    def posing(self, known):
+        """Why this page request is not from the browser its User-Agent names, or "" (known: the address asked for
+        something in the last KNOWN_FOR seconds). Only Chrome and Firefox agents are judged; a crawler that names
+        itself is never refused here.
+        no-sec-fetch: Chrome from 80 and Firefox from 90 send Sec-Fetch-Mode with every request; without it the
+            program only copied the User-Agent.
+        no-upgrade: a browser that opens a page (Sec-Fetch-Mode: navigate) sends Upgrade-Insecure-Requests.
+        unknown-referrer: the request says it follows a link on a pubScan page, from an address that has not asked
+            for anything before. In a browser the links of the page are followed by its scripts, without a page
+            request; a person who opens one in a new tab is known from the page before. The address is known from
+            now on, so loading the page again works (answered 429)."""
+        e = self.environ
+        agent = e.get("HTTP_USER_AGENT", "")
+        if crawler_name(agent):
+            return ""
+        browser = re.search(r"(Chrome|Firefox)/(\d+)", agent)
+        if not browser:
+            return ""
+        mode = e.get("HTTP_SEC_FETCH_MODE", "")
+        if not mode and int(browser.group(2)) >= (80 if browser.group(1) == "Chrome" else 90):
+            return "no-sec-fetch"
+        if mode == "navigate" and not e.get("HTTP_UPGRADE_INSECURE_REQUESTS"):
+            return "no-upgrade"
+        if not known and e.get("HTTP_SEC_FETCH_SITE") == "same-origin" and e.get("HTTP_REFERER", "").startswith(SITE_URL + "/"):
+            return "unknown-referrer"
+        return ""
+
+    def log_page(self, path, verdict="ok"):
+        """One line of the page log (see pages_log) for this request."""
+        e = self.environ
+        field = lambda name, length: re.sub(r"[^ -~]", "", e.get(name, ""))[:length] or "-"
+        names = ",".join(sorted(k[5:].lower() for k in e if k.startswith("HTTP_")))[:400]
+        pages_log.info("\t".join([str(datetime.datetime.now()), self.ip, e.get("REQUEST_METHOD", "-"), re.sub(r"[^!-~]", "", path)[:120] or "/",
+                                  field("HTTP_SEC_FETCH_MODE", 20), field("HTTP_SEC_FETCH_SITE", 20), field("HTTP_SEC_FETCH_DEST", 20), field("HTTP_SEC_FETCH_USER", 5),
+                                  field("HTTP_SEC_CH_UA", 120), field("HTTP_ACCEPT_LANGUAGE", 40), field("HTTP_ACCEPT", 60), field("HTTP_ACCEPT_ENCODING", 40),
+                                  field("HTTP_UPGRADE_INSECURE_REQUESTS", 3), field("HTTP_REFERER", 120), field("HTTP_USER_AGENT", 200), names, verdict]))
+
     def __init__(self, environ, start_response):
         self.environ = environ
         self.start = start_response
@@ -498,6 +582,20 @@ class TableClass():
             headers.append(('Cache-Control', 'public, max-age=86400'))   # the sites that show link previews keep their own copy anyway
         if action in ("get_likes", "like", "unlike", "donate_click", "start_view", "use", "get_comments", "comment"):
             headers.append(('Cache-Control', 'no-store'))
+
+        known = recent_addresses.touch(self.ip)
+        if action == "page":
+            verdict = self.posing(known) or "ok"
+            try:
+                self.log_page(urllib.parse.unquote(self.pars.get("path", "")), verdict)
+            except Exception:
+                pass
+            if verdict != "ok" and REFUSE_POSING:
+                later = verdict == "unknown-referrer"
+                self.start("429 Too Many Requests" if later else "403 Forbidden", [('Content-type', 'text/html; charset=utf-8'), ('Cache-Control', 'no-store')] + ([("Retry-After", "3")] if later else []))
+                if method != "HEAD":
+                    yield self.return_string(REFUSED_PAGE)
+                return
 
         if method == "HEAD": # headers only, no work. Only a page is put together (and not sent), so that its address
             # gets the status a GET gets (404 for an address that names nobody); HEAD requests are rare

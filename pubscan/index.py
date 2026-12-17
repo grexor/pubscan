@@ -194,13 +194,14 @@ REFUSE_POSING = True
 KNOWN_FOR = 1800                 # seconds an address stays known after its last request (rule "unknown-referrer")
 REFUSED_PAGE = ("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"robots\" content=\"noindex\"><title>pubScan</title></head>"
                 "<body style=\"font-family: sans-serif; margin: 3em\"><p>pubScan could not tell this request from an automated one.</p>"
-                "<p><a href=\"\">Load the page again</a>, or write to the address on <a href=\"https://pubscan.org/\">pubscan.org</a> if this keeps happening.</p></body></html>")
+                "<p><a href=\"\" rel=\"noreferrer\">Load the page again</a>, or write to the address on <a href=\"https://pubscan.org/\">pubscan.org</a> if this keeps happening.</p></body></html>")
 
 
 class RecentAddresses:
     """Addresses that asked for anything within the last KNOWN_FOR seconds (in memory, forgotten at a restart)."""
     def __init__(self):
         self.last, self.lock = {}, threading.Lock()
+        self.refused = {}        # address: time it was refused by the rule "unknown-referrer" and has not shown a browser since
 
     def touch(self, ip):
         """Note a request of the address; True if it was known already."""
@@ -210,9 +211,21 @@ class RecentAddresses:
         if len(self.last) > 300000 and self.lock.acquire(blocking=False):
             try:
                 self.last = {a: t for a, t in list(self.last.items()) if now - t < KNOWN_FOR}
+                self.refused = {a: t for a, t in list(self.refused.items()) if now - t < KNOWN_FOR}
             finally:
                 self.lock.release()
         return before is not None and now - before < KNOWN_FOR
+
+    def refuse(self, ip):
+        self.refused[ip] = time.monotonic()
+
+    def admit(self, ip):
+        if self.refused:
+            self.refused.pop(ip, None)
+
+    def is_refused(self, ip):
+        t = self.refused.get(ip)
+        return t is not None and time.monotonic() - t < KNOWN_FOR
 
 
 recent_addresses = RecentAddresses()
@@ -507,8 +520,13 @@ class TableClass():
         no-upgrade: a browser that opens a page (Sec-Fetch-Mode: navigate) sends Upgrade-Insecure-Requests.
         unknown-referrer: the request says it follows a link on a pubScan page, from an address that has not asked
             for anything before. In a browser the links of the page are followed by its scripts, without a page
-            request; a person who opens one in a new tab is known from the page before. The address is known from
-            now on, so loading the page again works (answered 429)."""
+            request; a person who opens one in a new tab is known from the page before (answered 429).
+        no-reload: the same request again from an address that was refused as unknown-referrer. A person loads the
+            page again: the browser's reload sends Cache-Control, and the link of the refusal page sends no
+            referrer; the program repeats the request as it was (answered 429). A script call or a reload of the
+            address ends this.
+        odd-encoding: Accept-Encoding written without a space after the comma ("zstd,gzip,deflate,br"); Chrome and
+            Firefox write "gzip, deflate, br, zstd"."""
         e = self.environ
         agent = e.get("HTTP_USER_AGENT", "")
         if crawler_name(agent):
@@ -521,8 +539,19 @@ class TableClass():
             return "no-sec-fetch"
         if mode == "navigate" and not e.get("HTTP_UPGRADE_INSECURE_REQUESTS"):
             return "no-upgrade"
-        if not known and e.get("HTTP_SEC_FETCH_SITE") == "same-origin" and e.get("HTTP_REFERER", "").startswith(SITE_URL + "/"):
-            return "unknown-referrer"
+        if re.search(r",\S", e.get("HTTP_ACCEPT_ENCODING", "")):
+            return "odd-encoding"
+        if e.get("HTTP_SEC_FETCH_SITE") == "same-origin" and e.get("HTTP_REFERER", "").startswith(SITE_URL + "/"):
+            # not judged by its referrer: the start page (the logo of every page is a plain link to it; the programs
+            # follow the links to authors) and a browser that sends a cookie (it has run the scripts of a page before;
+            # the programs send none). A tab left open for more than KNOWN_FOR seconds and then loaded again, or its
+            # logo clicked, is such a request from an unknown address (17 December 2026).
+            if e.get("HTTP_COOKIE") or self.pars.get("path", "").strip("/") in ("", "index.html"):
+                return ""
+            if not known:
+                return "unknown-referrer"
+            if recent_addresses.is_refused(self.ip) and not e.get("HTTP_CACHE_CONTROL"):
+                return "no-reload"
         return ""
 
     def log_page(self, path, verdict="ok"):
@@ -584,14 +613,20 @@ class TableClass():
             headers.append(('Cache-Control', 'no-store'))
 
         known = recent_addresses.touch(self.ip)
+        if action != "page":
+            recent_addresses.admit(self.ip)          # a script or data call: a browser is running the page
         if action == "page":
             verdict = self.posing(known) or "ok"
             try:
                 self.log_page(urllib.parse.unquote(self.pars.get("path", "")), verdict)
             except Exception:
                 pass
+            if verdict == "unknown-referrer":
+                recent_addresses.refuse(self.ip)
+            elif verdict == "ok" and self.environ.get("HTTP_CACHE_CONTROL"):
+                recent_addresses.admit(self.ip)      # a reload
             if verdict != "ok" and REFUSE_POSING:
-                later = verdict == "unknown-referrer"
+                later = verdict in ("unknown-referrer", "no-reload")
                 self.start("429 Too Many Requests" if later else "403 Forbidden", [('Content-type', 'text/html; charset=utf-8'), ('Cache-Control', 'no-store')] + ([("Retry-After", "3")] if later else []))
                 if method != "HEAD":
                     yield self.return_string(REFUSED_PAGE)

@@ -194,6 +194,7 @@ REFUSE_POSING = True
 KNOWN_FOR = 1800                 # seconds an address stays known after its last request (rule "unknown-referrer")
 REFUSED_PAGE = ("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"robots\" content=\"noindex\"><title>pubScan</title></head>"
                 "<body style=\"font-family: sans-serif; margin: 3em\"><p>pubScan could not tell this request from an automated one.</p>"
+                "<script>document.cookie = \"seen=1; path=/; max-age=31536000; SameSite=Lax\";</script>"
                 "<p><a href=\"\" rel=\"noreferrer\">Load the page again</a>, or write to the address on <a href=\"https://pubscan.org/\">pubscan.org</a> if this keeps happening.</p></body></html>")
 
 
@@ -229,6 +230,41 @@ class RecentAddresses:
 
 
 recent_addresses = RecentAddresses()
+
+# A program that runs a real browser (Chrome on Linux, complete headers, the scripts of the page are run) cannot be told
+# from a person by one request. It can by where it comes from: every request from another address of the same few
+# networks, each address once, none with a cookie (rule "crowded-network", 17 December 2026: 14,000 such requests in
+# 14 hours from 856 networks; a person on Linux was one request in several hundred).
+CROWD_AGENT = "X11; Linux x86_64"    # the desktop this is counted for
+CROWD_LIMIT = 4                      # addresses of one network (a.b.*.*) that came without a cookie ...
+CROWD_FOR = 6 * 3600                 # ... within this many seconds: from the next one on they are refused
+
+
+class NewcomerNetworks:
+    """Per network (the first two numbers of an IPv4 address, the first two groups of an IPv6 one): the addresses
+    that asked for a page without a cookie and when (in memory, forgotten at a restart)."""
+    def __init__(self):
+        self.nets, self.lock = {}, threading.Lock()
+
+    def crowded(self, ip):
+        """Note the address; True if its network has had CROWD_LIMIT or more such addresses within CROWD_FOR."""
+        now = time.monotonic()
+        net = ":".join(ip.split(":")[:2]) if ":" in ip else ".".join(ip.split(".")[:2])
+        with self.lock:
+            seen = self.nets.setdefault(net, {})
+            seen[ip] = now
+            if len(seen) > 2 * CROWD_LIMIT:              # forget the old ones (a crowded network keeps its newest)
+                for a in [a for a, t in seen.items() if now - t >= CROWD_FOR]:
+                    del seen[a]
+                if len(seen) > 50:
+                    for a in sorted(seen, key=seen.get)[:-50]:
+                        del seen[a]
+            if len(self.nets) > 100000:
+                self.nets = {k: v for k, v in self.nets.items() if any(now - t < CROWD_FOR for t in v.values())}
+            return sum(1 for t in seen.values() if now - t < CROWD_FOR) >= CROWD_LIMIT
+
+
+newcomer_networks = NewcomerNetworks()
 
 class BadRequest(Exception):
     pass
@@ -525,6 +561,9 @@ class TableClass():
             page again: the browser's reload sends Cache-Control, and the link of the refusal page sends no
             referrer; the program repeats the request as it was (answered 429). A script call or a reload of the
             address ends this.
+        crowded-network: Chrome on a Linux desktop without a cookie, from a network that several such addresses came
+            from in the last hours (NewcomerNetworks; answered 429). The refusal page sets a cookie: a person who
+            loads the page again passes, and so does everybody who has been on pubScan before. Not for the start page.
         odd-encoding: Accept-Encoding written without a space after the comma ("zstd,gzip,deflate,br"); Chrome and
             Firefox write "gzip, deflate, br, zstd"."""
         e = self.environ
@@ -541,6 +580,9 @@ class TableClass():
             return "no-upgrade"
         if re.search(r",\S", e.get("HTTP_ACCEPT_ENCODING", "")):
             return "odd-encoding"
+        if (browser.group(1) == "Chrome" and CROWD_AGENT in agent and not e.get("HTTP_COOKIE")
+                and self.pars.get("path", "").strip("/") not in ("", "index.html") and newcomer_networks.crowded(self.ip)):
+            return "crowded-network"
         if e.get("HTTP_SEC_FETCH_SITE") == "same-origin" and e.get("HTTP_REFERER", "").startswith(SITE_URL + "/"):
             # not judged by its referrer: the start page (the logo of every page is a plain link to it; the programs
             # follow the links to authors) and a browser that sends a cookie (it has run the scripts of a page before;
@@ -626,7 +668,7 @@ class TableClass():
             elif verdict == "ok" and self.environ.get("HTTP_CACHE_CONTROL"):
                 recent_addresses.admit(self.ip)      # a reload
             if verdict != "ok" and REFUSE_POSING:
-                later = verdict in ("unknown-referrer", "no-reload")
+                later = verdict in ("unknown-referrer", "no-reload", "crowded-network")
                 self.start("429 Too Many Requests" if later else "403 Forbidden", [('Content-type', 'text/html; charset=utf-8'), ('Cache-Control', 'no-store')] + ([("Retry-After", "3")] if later else []))
                 if method != "HEAD":
                     yield self.return_string(REFUSED_PAGE)

@@ -643,15 +643,29 @@
         }
 
 
-        // The text of the start page (#ab_more) is not part of the page of an author or a topic as the server sends
-        // it. When the start page is shown from such a page, it is taken from the start page itself.
+        // The text of the start page (#ab_more) and its parts marked data-start-part (introduction, donation banner,
+        // news, footer, change log) are not part of the page of an author or a topic as the server sends it. When the
+        // start page is shown from such a page, or the change log is opened, they are taken from the start page itself.
         let start_text_loading = null;
         function load_start_text() {
+            if (start_text_loading) return;
             const more = document.getElementById("ab_more");
-            if (!more || more.children.length || start_text_loading) return;
+            const parts = Array.from(document.querySelectorAll("[data-start-part]")).filter(el => !el.firstChild);
+            const more_missing = more && !more.children.length;
+            if (!more_missing && !parts.length) return;
             start_text_loading = fetch("/").then(r => r.text()).then(text => {
-                const from = new DOMParser().parseFromString(text, "text/html").getElementById("ab_more");
-                if (from && !more.children.length) { more.innerHTML = from.innerHTML; load_comments(); }
+                const from = new DOMParser().parseFromString(text, "text/html");
+                const more_from = from.getElementById("ab_more");
+                if (more_missing && more_from && !more.children.length) { more.innerHTML = more_from.innerHTML; load_comments(); }
+                let filled = 0;
+                parts.forEach(el => {
+                    const part = from.querySelector('[data-start-part="' + el.getAttribute("data-start-part") + '"]');
+                    if (part && !el.firstChild) { el.innerHTML = part.innerHTML; filled++; }
+                });
+                if (filled) {                       // the numbers the scripts write into these parts
+                    try { get_support(); } catch (e) {}
+                    try { get_update_date(); } catch (e) {}
+                }
             }).catch(() => {}).then(() => { start_text_loading = null; });
         }
 
@@ -2546,6 +2560,7 @@
     /* change log window */
     .changelog_modal { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 9000; background: rgba(0, 0, 0, 0.35); display: flex; align-items: center; justify-content: center; }
     .changelog_modal.hidden { display: none; }
+    [data-start-part]:empty { display: none !important; }   /* a part of the start page that has not been fetched yet */
     .changelog_box { background: #ffffff; border-radius: 10px; padding: 22px 28px 20px 28px; max-width: 680px; width: 90%; max-height: 80vh; display: flex; flex-direction: column;
         box-shadow: 0 8px 40px rgba(0, 0, 0, 0.18); font-family: 'Source Sans Pro', sans-serif; color: #666666; font-size: 14px; line-height: 1.45; text-align: left; }
     .changelog_head { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; font-size: 18px; color: #a63f3b; padding-bottom: 12px; border-bottom: 1px solid #f0f0f0; }
@@ -2983,7 +2998,7 @@ function swap_pub_mobile() {
 <div class="ab_hero"><div class="ab_hero_inner">
     <div class="ab_hero_text">
         <!-- ssr:h1_start --><h1 class="ab_h1">Scientific co-authorship networks, explored interactively</h1><!-- /ssr:h1_start -->
-        <p>pubScan draws the publication network of any researcher: who they publish with, how strongly, and which groups of co-authors work together. It covers 133 million publications of 10.3 million authors.</p>
+        <p data-start-part="intro"><!-- ssr:sp_intro -->pubScan draws the publication network of any researcher: who they publish with, how strongly, and which groups of co-authors work together. It covers 133 million publications of 10.3 million authors.<!-- /ssr:sp_intro --></p>
         
     </div>
     <div class="ab_hero_art"><svg viewBox="0 0 300 230" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="A small co-authorship network: a central author, co-authors in colored clusters">
@@ -3004,8 +3019,8 @@ function swap_pub_mobile() {
         <div class="ab_hero_search_label"><span><i class="fas fa-user"></i>Find a researcher</span><span class="ab_or">or</span><span><i class="fas fa-tags"></i>collaborators by topic</span></div>
         <div id="hero_search_slot"></div>
         <div class="ab_hero_search_hint"><span id="tb_hint_default">Type and pick a suggestion. Example topics:
-            <a class="splash_topic" href="/topic/RNA_Research_and_Splicing" data-topic="RNA Research and Splicing"><i class="fas fa-tags"></i>RNA Research and Splicing</a>
-            <a class="splash_topic" href="/topic/Astronomy" data-topic="Astronomy"><i class="fas fa-tags"></i>Astronomy</a></span><!-- while topics match the typed text: how many, and the way to their list further down
+            <a class="splash_topic" href="/topic/RNA_Research_and_Splicing" data-topic="RNA Research and Splicing"><i class="fas fa-tags"></i>RNA splicing</a>
+            <a class="splash_topic" href="/topic/Astronomy_and_Astrophysics" data-topic="Astronomy and Astrophysics"><i class="fas fa-tags"></i>Astronomy</a></span><!-- while topics match the typed text: how many, and the way to their list further down
             --><span id="tb_hint" class="hidden"></span></div>
         <!-- all authors matching the text of the search box, when asked for with "Show all N authors" in the suggestions -->
         <div id="ar_results" class="hidden" aria-live="polite"></div>
@@ -3013,8 +3028,11 @@ function swap_pub_mobile() {
 </div>
 <div class="ab_main">
 <!-- The donation banner. Goal and amount collected are in web/support.json (changed by hand when a contribution
-     arrives); show_support() fills them in, the text below is what is shown until then. -->
-<div class="ab_donate" id="ab_donate">
+     arrives); show_support() fills them in, the text below is what is shown until then.
+     Parts marked data-start-part (the introduction, this banner, the news, the footer, the change log) are sent with
+     the start page only, like the text of the start page further down: the server sends the element empty under the
+     address of an author or a topic (slots sp_...), and load_start_text() fills it from the start page when needed. -->
+<div class="ab_donate" id="ab_donate" data-start-part="donate"><!-- ssr:sp_donate -->
     <div class="ab_donate_text">
         <h2><i class="fas fa-hand-holding-heart"></i>Help us keep pubScan free of ads</h2>
         <p>Find pubScan cool and useful? It is free and shows no advertising. Your donation keeps it that way: help us collect <span id="donate_goal_text">$1,000</span> to support its further development.</p>
@@ -3022,16 +3040,16 @@ function swap_pub_mobile() {
         <div class="ab_donate_amount"><b id="donate_collected">$0</b> of <span id="donate_goal">$1,000</span> collected</div>
     </div>
     <a class="ab_button" href="https://buy.stripe.com/cNi6oI2ON1Sb1II0O0e3e01" target="_blank" rel="noopener"><i class="fas fa-heart"></i>Donate</a>
-</div>
+<!-- /ssr:sp_donate --></div>
 <!-- News: the newest entry first, one <li> each with the date and a sentence. -->
-<div class="ab_news" id="ab_news">
+<div class="ab_news" id="ab_news" data-start-part="news"><!-- ssr:sp_news -->
     <h2><i class="fas fa-bullhorn"></i>News</h2>
     <ul>
         <li><span class="ab_news_date">11 Dec 2026</span><span>Data updated to the OpenAlex release of 14 October 2026: 10.3 million authors and 133 million publications.</span></li>
         <li><span class="ab_news_date">9 Dec 2026</span><span>Share your network on LinkedIn, Bluesky or other social media: the link preview now shows a picture of your own co-authorship network.</span></li>
         <li><span class="ab_news_date">6 Dec 2026</span><span>pubScan is reaching &gt;5K visitors per day from all across the world. We hope you find this resource useful and fun to explore. Hooray!</span></li>
     </ul>
-</div>
+<!-- /ssr:sp_news --></div>
 <div class="ab_section" id="topics">
     <h2>Browse research topics</h2>
     <p class="ab_lead">Every topic opens the list of the authors who publish most on it. Pick a field, or type into the search box above: the matching topics and keywords are listed here. <span class="tb_count"><!-- ssr:topic_count --><!-- /ssr:topic_count --></span></p>
@@ -3132,7 +3150,7 @@ function swap_pub_mobile() {
     or <a href="#comments" onclick="return goto_comments();">leave us a comment</a>.
 </div>
 <!-- the footer of the start page: it scrolls with the page (under a network or a list the line #div_bottom stands instead) -->
-<footer class="ab_footer">
+<footer class="ab_footer" data-start-part="footer"><!-- ssr:sp_footer -->
     <div class="ab_footer_inner">
         <div class="ab_footer_col">
             <h3>pubScan</h3>
@@ -3153,7 +3171,7 @@ function swap_pub_mobile() {
             <p class="ab_footer_small">Shown as it is: no guarantee of accuracy, completeness or timeliness, and no liability for errors or for outcomes of its use.</p>
         </div>
     </div>
-</footer>
+<!-- /ssr:sp_footer --></footer>
 </div>
 </div>
 
@@ -3744,7 +3762,7 @@ function swap_pub_mobile() {
             <div><i class="fas fa-history"></i>What's new in pubScan</div>
             <a class="changelog_close" href="#" onclick="close_changelog(); return false;" title="Close"><i class="fas fa-times"></i></a>
         </div>
-        <div class="changelog_body">
+        <div class="changelog_body" data-start-part="changelog"><!-- ssr:sp_changelog -->
 
             <div class="changelog_entry">
                 <div class="changelog_date">December 2026</div>
@@ -3808,7 +3826,7 @@ function swap_pub_mobile() {
             </div>
 
             <div class="changelog_foot">The detailed list of changes is in the <a href="https://github.com/grexor/pubscan#changelog" target="_pubscan_github" rel="noopener">README on GitHub</a>.</div>
-        </div>
+        <!-- /ssr:sp_changelog --></div>
     </div>
 </div>
 
@@ -3853,6 +3871,7 @@ function swap_pub_mobile() {
     function open_changelog() {
         if (isMobile()) return true;                  // phones: the link stays a link
         const modal = document.getElementById("changelog_modal");
+        if (typeof load_start_text === "function") load_start_text();   // (the list is sent with the start page only)
         modal.classList.remove("hidden");
         modal.querySelector(".changelog_body").scrollTop = 0;
         return false;                                 // no navigation

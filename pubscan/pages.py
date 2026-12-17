@@ -16,6 +16,8 @@ The text of the start page (what a co-authorship network is, how to read one, qu
 file, hidden while a network or a list is shown. It is sent with the start page only (slot start_text, empty for an
 author or a topic): the same text under every address would make all of them look like the start page to a search
 engine. The scripts fetch it when the start page is shown from such a page (load_start_text()).
+The same holds for the parts of the start page marked data-start-part in the file (introduction, donation banner,
+news, footer, change log: the slots sp_..., emptied in index.py for every address but the start page).
 
 web/index.html marks the places with comments: <!-- ssr:NAME -->default<!-- /ssr:NAME -->. Whatever is put there is
 what the scripts of the page produce for the same data (the functions here mirror them, see the names given); the

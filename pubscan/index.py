@@ -1051,6 +1051,9 @@ class TableClass():
             unknown = TOPICS is None if path.startswith("topic/") else GRAPH is None
             self.status = "503 Service Unavailable" if unknown else "404 Not Found"
             self.status_headers = [("Retry-After", "300")] if unknown else []
+        if path != "":   # the parts of the start page that every address would repeat (introduction, donation banner, news,
+            # footer, change log: the slots sp_...) are sent with the start page only; the scripts fetch them when needed
+            slots = dict(slots or {}, **{name: "" for name in template.slots if name.startswith("sp_")})
         if TOPICS is not None:   # the topic browser of the start page (it is part of every page: the start page is shown when the search field is emptied)
             slots = dict(slots or {}, **pages_module.topic_browser_slots(topic_index()[0]))
         text = pages_module.with_head(template.render(slots), head, index=head is not None and index)

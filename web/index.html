@@ -9,14 +9,19 @@
 <head>
     <meta charset="UTF-8">
     <base href="/"> <!-- the page is also served under /topic/<name>: relative asset paths must stay at the root -->
-    <!-- Google tag (gtag.js) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-76DD8WBGLJ"></script>
+    <!-- Google tag (gtag.js). Not loaded for a visit that arrives from one of the addresses a program gives as its
+         origin (it runs a real browser and counted as several hundred visitors an hour in December 2026) -->
     <script>
     window.dataLayer = window.dataLayer || [];
     function gtag(){dataLayer.push(arguments);}
-    gtag('js', new Date());
-
-    gtag('config', 'G-76DD8WBGLJ');
+    if (!/^https?:\/\/(www\.)?(aocr|google|yandex|baidu|bing|yahoo)\.org(\/|$)/i.test(document.referrer)) {
+        gtag('js', new Date());
+        gtag('config', 'G-76DD8WBGLJ');
+        const tag = document.createElement("script");
+        tag.async = true;
+        tag.src = "https://www.googletagmanager.com/gtag/js?id=G-76DD8WBGLJ";
+        document.head.appendChild(tag);
+    }
     </script>
 
     <title>pubScan – Scientific Publication &amp; Co-Authorship Network Explorer</title>

@@ -12,6 +12,7 @@ Security notes
 - network builds are limited per client and server-wide so one visitor cannot occupy every worker thread
 """
 import hashlib
+import ipaddress
 import json
 import math
 import os
@@ -20,6 +21,7 @@ import sqlite3
 import datetime
 import random
 import re
+import socket
 import logging
 import logging.handlers
 import threading
@@ -194,20 +196,20 @@ REFUSE_POSING = True
 KNOWN_FOR = 1800                 # seconds an address stays known after its last request (rule "unknown-referrer")
 REFUSED_PAGE = ("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"robots\" content=\"noindex\"><title>pubScan</title></head>"
                 "<body style=\"font-family: sans-serif; margin: 3em\"><p>pubScan could not tell this request from an automated one.</p>"
-                "<script>document.cookie = \"seen=1; path=/; max-age=31536000; SameSite=Lax\";</script>"
-                "<p><a href=\"\" rel=\"noreferrer\">Load the page again</a>, or write to the address on <a href=\"https://pubscan.org/\">pubscan.org</a> if this keeps happening.</p></body></html>")
+                "<p><a href=\"\" rel=\"noreferrer\" onclick=\"document.cookie = 'seen=1; path=/; max-age=31536000; SameSite=Lax';\">Load the page again</a>, or write to the address on <a href=\"https://pubscan.org/\">pubscan.org</a> if this keeps happening.</p></body></html>")
 
 
 class RecentAddresses:
-    """Addresses that asked for anything within the last KNOWN_FOR seconds (in memory, forgotten at a restart)."""
+    """Addresses that were served within the last KNOWN_FOR seconds: a page that was not refused, or a script or data
+    call (in memory, forgotten at a restart). A refused request does not make an address known: until 18 December
+    2026 it did, and a program refused by any rule passed "unknown-referrer" with its next request."""
     def __init__(self):
         self.last, self.lock = {}, threading.Lock()
         self.refused = {}        # address: time it was refused by the rule "unknown-referrer" and has not shown a browser since
 
     def touch(self, ip):
-        """Note a request of the address; True if it was known already."""
+        """Note a served request of the address."""
         now = time.monotonic()
-        before = self.last.get(ip)
         self.last[ip] = now
         if len(self.last) > 300000 and self.lock.acquire(blocking=False):
             try:
@@ -215,7 +217,10 @@ class RecentAddresses:
                 self.refused = {a: t for a, t in list(self.refused.items()) if now - t < KNOWN_FOR}
             finally:
                 self.lock.release()
-        return before is not None and now - before < KNOWN_FOR
+
+    def is_known(self, ip):
+        t = self.last.get(ip)
+        return t is not None and time.monotonic() - t < KNOWN_FOR
 
     def refuse(self, ip):
         self.refused[ip] = time.monotonic()
@@ -231,10 +236,74 @@ class RecentAddresses:
 
 recent_addresses = RecentAddresses()
 
+# Requests that say they are Google's crawler and are not: "Google-InspectionTool" from home connections
+# (1,496 page requests from 294 addresses in the night to 18 December 2026; no named crawler is judged otherwise).
+# In three weeks of the search log all 1.43 million requests of Googlebot and GoogleOther came from the ranges of
+# google_ranges.txt, and 308 requests with a Google agent did not. An address outside the ranges is asked for its
+# name (as Google advises: the name ends with googlebot.com, google.com or googleusercontent.com and leads back to
+# the address), so a range Google adds later is not refused. The name service takes up to 20 seconds for some of the
+# addresses: it is asked on the side, the request waits GOOGLE_WAIT seconds for it and is refused with 429 (come
+# back later, which Google does) when there is no answer yet.
+GOOGLE_AGENT = re.compile(r"Googlebot|GoogleOther|Google-InspectionTool", re.I)
+GOOGLE_WAIT = 1.0
+GOOGLE_RANGES = []
+try:
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "google_ranges.txt")) as f:
+        GOOGLE_RANGES = [ipaddress.ip_network(line.strip()) for line in f if line.strip() and not line.startswith("#")]
+except Exception:
+    GOOGLE_RANGES = []           # no list: nothing is refused
+google_names = {}                # address outside the ranges: (True if its name is Google's, time until which this holds)
+google_asking = {}               # address: thread that is asking for its name
+
+
+def google_name(ip):
+    """Ask the name service whether the address is Google's and note the answer (runs in its own thread)."""
+    try:
+        try:
+            name = socket.gethostbyaddr(ip)[0].lower().rstrip(".")
+            found = name.endswith((".googlebot.com", ".google.com", ".googleusercontent.com")) and ip in socket.gethostbyname_ex(name)[2]
+            keep = 86400
+        except (socket.herror, socket.gaierror) as error:
+            # no name for the address (herror 1, EAI_NONAME): decided. Anything else: the service failed, ask again later
+            found, keep = False, 86400 if error.args and error.args[0] in (1, socket.EAI_NONAME) else 600
+        except Exception:
+            found, keep = False, 600
+        if len(google_names) > 20000:
+            google_names.clear()
+        google_names[ip] = (found, time.monotonic() + keep)
+    finally:
+        google_asking.pop(ip, None)
+
+
+def from_google(ip):
+    """True if the address is one of Google's: in GOOGLE_RANGES, or with a name of Google (see above)."""
+    if not GOOGLE_RANGES:
+        return True
+    try:
+        address = ipaddress.ip_address(ip)
+    except ValueError:
+        return True
+    if any(address.version == net.version and address in net for net in GOOGLE_RANGES):
+        return True
+    noted = google_names.get(ip)
+    if noted and time.monotonic() < noted[1]:
+        return noted[0]
+    thread = google_asking.get(ip)
+    if thread is None:
+        if len(google_asking) >= 50:
+            return False
+        thread = google_asking[ip] = threading.Thread(target=google_name, args=(ip,), daemon=True)
+        thread.start()
+    thread.join(GOOGLE_WAIT)
+    noted = google_names.get(ip)
+    return bool(noted and noted[0])
+
 # A program that runs a real browser (Chrome on Linux, complete headers, the scripts of the page are run) cannot be told
 # from a person by one request. It can by where it comes from: every request from another address of the same few
 # networks, each address once, none with a cookie (rule "crowded-network", 17 December 2026: 14,000 such requests in
 # 14 hours from 856 networks; a person on Linux was one request in several hundred).
+OLD_CHROME = 150                     # rule "old-browser": a desktop Chrome below this version (the current one was 159 on
+                                     # 17 December 2026; 4% of the Chrome visitors from Google were below 150, 98% of the programs)
 CROWD_AGENT = "X11; Linux x86_64"    # the desktop this is counted for
 CROWD_LIMIT = 4                      # addresses of one network (a.b.*.*) that came without a cookie ...
 CROWD_FOR = 6 * 3600                 # ... within this many seconds: from the next one on they are refused
@@ -550,7 +619,7 @@ class TableClass():
     def posing(self, known):
         """Why this page request is not from the browser its User-Agent names, or "" (known: the address asked for
         something in the last KNOWN_FOR seconds). Only Chrome and Firefox agents are judged; a crawler that names
-        itself is never refused here.
+        itself is never refused here, except one that names Google from elsewhere.
         no-sec-fetch: Chrome from 80 and Firefox from 90 send Sec-Fetch-Mode with every request; without it the
             program only copied the User-Agent.
         no-upgrade: a browser that opens a page (Sec-Fetch-Mode: navigate) sends Upgrade-Insecure-Requests.
@@ -564,10 +633,32 @@ class TableClass():
         crowded-network: Chrome on a Linux desktop without a cookie, from a network that several such addresses came
             from in the last hours (NewcomerNetworks; answered 429). The refusal page sets a cookie: a person who
             loads the page again passes, and so does everybody who has been on pubScan before. Not for the start page.
+            The cookie is set by the click on the link of the refusal page, not by the page: set by the page, the
+            program had it two seconds later (it repeats a refused request in the same browser) and passed.
+        save-data: a browser that is not on a phone (the program invents desktops: "Kubuntu; Linux x86_64") and sends Save-Data (the data saver of Chrome on phones, long gone from the
+            desktop). In 19 hours of the page log only one program sent it: 558 requests from 264 addresses in
+            90 minutes on 17 December 2026, entering by the start page and opening authors from there with made-up
+            agents ("QuarkPC", "ZZ; Linux i686"); answered 429 with the refusal page, the start page included.
+        fetched-by-script: the page of an author or a topic asked for by the script of another site
+            (Sec-Fetch-Mode: cors, Sec-Fetch-Site: cross-site): nobody is looking at it (403).
+        typed-with-referrer: Sec-Fetch-Site: none (the address was typed or came from a bookmark) together with a
+            Referer (of another site, or of pubScan since the evening of 17 December): a browser sends no Referer then, and "cross-site" when a link of another
+            site is followed. The programs add "https://www.google.com/" or another address to look like a
+            visitor from there (answered 429 with the refusal page; not for the start page). A browser that
+            restores its tabs sends this too: only the cookie of the refusal page's link lets a request pass
+            (any cookie did at first; the program then came with one of its own).
+        old-browser: Chrome on a desktop, a version below OLD_CHROME, without a cookie and without a referrer, not
+            the start page (answered 429 with the refusal page, whose link sets the cookie: a person with an old
+            browser clicks once). 17 December 2026: 46,000 such requests an hour from 105,000 addresses, each once,
+            as Chrome 110 to 146 on a Mac, with complete headers; a browser updates itself, a list of agents does not.
+        not-google: the User-Agent names a crawler of Google and the address is not Google's (from_google; 429, the
+            start page included).
         odd-encoding: Accept-Encoding written without a space after the comma ("zstd,gzip,deflate,br"); Chrome and
             Firefox write "gzip, deflate, br, zstd"."""
         e = self.environ
         agent = e.get("HTTP_USER_AGENT", "")
+        if GOOGLE_AGENT.search(agent) and not from_google(self.ip):
+            return "not-google"
         if crawler_name(agent):
             return ""
         browser = re.search(r"(Chrome|Firefox)/(\d+)", agent)
@@ -580,6 +671,19 @@ class TableClass():
             return "no-upgrade"
         if re.search(r",\S", e.get("HTTP_ACCEPT_ENCODING", "")):
             return "odd-encoding"
+        # the two rules below held for the pages of authors and topics only until 18 December 2026 (the start page was
+        # never refused): the program then entered by the start page with these headers, 12,000 requests in 13 hours,
+        # none with a cookie, and went on from there as a known address
+        if e.get("HTTP_SAVE_DATA") and not re.search(r"Android|iPhone|iPad|Mobile", agent) and "seen=1" not in e.get("HTTP_COOKIE", ""):
+            return "save-data"
+        if mode in ("cors", "no-cors") and e.get("HTTP_SEC_FETCH_SITE") == "cross-site":
+            return "fetched-by-script"
+        if (mode == "navigate" and e.get("HTTP_SEC_FETCH_SITE") == "none" and re.match(r"https?://", e.get("HTTP_REFERER", ""))
+                and "seen=1" not in e.get("HTTP_COOKIE", "")):
+            return "typed-with-referrer"
+        if (browser.group(1) == "Chrome" and int(browser.group(2)) < OLD_CHROME and not e.get("HTTP_COOKIE") and not e.get("HTTP_REFERER")
+                and re.search(r"Macintosh|Windows NT|X11", agent) and self.pars.get("path", "").strip("/") not in ("", "index.html")):
+            return "old-browser"
         if (browser.group(1) == "Chrome" and CROWD_AGENT in agent and not e.get("HTTP_COOKIE")
                 and self.pars.get("path", "").strip("/") not in ("", "index.html") and newcomer_networks.crowded(self.ip)):
             return "crowded-network"
@@ -591,10 +695,27 @@ class TableClass():
             if e.get("HTTP_COOKIE") or self.pars.get("path", "").strip("/") in ("", "index.html"):
                 return ""
             if not known:
-                return "unknown-referrer"
-            if recent_addresses.is_refused(self.ip) and not e.get("HTTP_CACHE_CONTROL"):
-                return "no-reload"
+                if not recent_addresses.is_refused(self.ip):
+                    return "unknown-referrer"
+                if not e.get("HTTP_CACHE_CONTROL"):
+                    return "no-reload"
         return ""
+
+    def foreign_call(self):
+        """True for a script or data call that says it is made by Chrome or Firefox from a page of another site
+        (Referer). The scripts of pubScan make these calls from pubScan's pages only. On 18 December 2026 8,800
+        such calls in 8 hours named www.google.org, www.yandex.org, www.baidu.org, www.bing.org, www.yahoo.org or
+        www.aocr.org, and none anything else: a program that sends an invented Referer with every request. Each call
+        made its address known (RecentAddresses), and the page requests that followed passed. Answered 403; not
+        for /card pictures, which other sites may show."""
+        e = self.environ
+        agent = e.get("HTTP_USER_AGENT", "")
+        referer = e.get("HTTP_REFERER", "")
+        if not re.match(r"https?://", referer) or referer == SITE_URL or referer.startswith(SITE_URL + "/"):
+            return False
+        if re.match(r"https?://(localhost|127\.0\.0\.1)[:/]", referer):
+            return False
+        return bool(re.search(r"(Chrome|Firefox)/\d", agent)) and not crawler_name(agent)
 
     def log_page(self, path, verdict="ok"):
         """One line of the page log (see pages_log) for this request."""
@@ -654,8 +775,18 @@ class TableClass():
         if action in ("get_likes", "like", "unlike", "donate_click", "start_view", "use", "get_comments", "comment"):
             headers.append(('Cache-Control', 'no-store'))
 
-        known = recent_addresses.touch(self.ip)
+        known = recent_addresses.is_known(self.ip)
+        if action not in ("page", "card") and REFUSE_POSING and self.foreign_call():
+            try:
+                self.log_page("(" + re.sub(r"[^a-z_]", "", str(action))[:30] + ")", "foreign-call")
+            except Exception:
+                pass
+            self.start("403 Forbidden", [('Content-type', 'text/plain; charset=utf-8'), ('Cache-Control', 'no-store')])
+            if method != "HEAD":
+                yield self.return_string("refused")
+            return
         if action != "page":
+            recent_addresses.touch(self.ip)
             recent_addresses.admit(self.ip)          # a script or data call: a browser is running the page
         if action == "page":
             verdict = self.posing(known) or "ok"
@@ -663,12 +794,14 @@ class TableClass():
                 self.log_page(urllib.parse.unquote(self.pars.get("path", "")), verdict)
             except Exception:
                 pass
+            if verdict == "ok":
+                recent_addresses.touch(self.ip)      # only a served page makes the address known
             if verdict == "unknown-referrer":
                 recent_addresses.refuse(self.ip)
             elif verdict == "ok" and self.environ.get("HTTP_CACHE_CONTROL"):
                 recent_addresses.admit(self.ip)      # a reload
             if verdict != "ok" and REFUSE_POSING:
-                later = verdict in ("unknown-referrer", "no-reload", "crowded-network")
+                later = verdict in ("unknown-referrer", "no-reload", "crowded-network", "old-browser", "typed-with-referrer", "save-data", "not-google")
                 self.start("429 Too Many Requests" if later else "403 Forbidden", [('Content-type', 'text/html; charset=utf-8'), ('Cache-Control', 'no-store')] + ([("Retry-After", "3")] if later else []))
                 if method != "HEAD":
                     yield self.return_string(REFUSED_PAGE)

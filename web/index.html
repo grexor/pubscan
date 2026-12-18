@@ -10,18 +10,36 @@
     <meta charset="UTF-8">
     <base href="/"> <!-- the page is also served under /topic/<name>: relative asset paths must stay at the root -->
     <!-- Google tag (gtag.js). Not loaded for a visit that arrives from one of the addresses a program gives as its
-         origin (it runs a real browser and counted as several hundred visitors an hour in December 2026) -->
+         origin (it runs a real browser and counted as several hundred visitors an hour in December 2026), nor for a
+         browser that says it is driven by a program (navigator.webdriver). A desktop browser (other such programs
+         pose as Chrome on Linux and on Windows: one page per address, no cookie, nothing moved or typed) is counted
+         from the first movement of the pointer, key, wheel or touch on, and at once on later visits: rather a few
+         visitors less than false ones -->
     <script>
     window.dataLayer = window.dataLayer || [];
     function gtag(){dataLayer.push(arguments);}
-    if (!/^https?:\/\/(www\.)?(aocr|google|yandex|baidu|bing|yahoo)\.org(\/|$)/i.test(document.referrer)) {
-        gtag('js', new Date());
-        gtag('config', 'G-76DD8WBGLJ');
-        const tag = document.createElement("script");
-        tag.async = true;
-        tag.src = "https://www.googletagmanager.com/gtag/js?id=G-76DD8WBGLJ";
-        document.head.appendChild(tag);
-    }
+    (function () {
+        if (navigator.webdriver || /^https?:\/\/(www\.)?(aocr|google|yandex|baidu|bing|yahoo)\.org(\/|$)/i.test(document.referrer)) return;
+        function load_tag() {
+            gtag('js', new Date());
+            gtag('config', 'G-76DD8WBGLJ');
+            const tag = document.createElement("script");
+            tag.async = true;
+            tag.src = "https://www.googletagmanager.com/gtag/js?id=G-76DD8WBGLJ";
+            document.head.appendChild(tag);
+        }
+        let person = /Android|iPhone|iPad|Mobile/.test(navigator.userAgent);    // a phone: counted at once
+        try { person = person || localStorage.getItem("pubscan_person") === "1"; } catch (e) {}
+        if (person) return load_tag();
+        const events = ["pointermove", "pointerdown", "keydown", "wheel", "touchstart"];
+        function moved(event) {
+            if (!event.isTrusted) return;
+            events.forEach(name => window.removeEventListener(name, moved, true));
+            try { localStorage.setItem("pubscan_person", "1"); } catch (e) {}
+            load_tag();
+        }
+        events.forEach(name => window.addEventListener(name, moved, {capture: true, passive: true}));
+    })();
     </script>
 
     <title>pubScan – Scientific Publication &amp; Co-Authorship Network Explorer</title>
@@ -1473,6 +1491,7 @@
         // the site the visitor came from (host name only, "www.google.com"), sent with the first network request of the
         // visit so that the search log shows which searches arrive from a search engine; empty for visits from pubScan itself
         var visit_via = "";
+        const auto_mark = navigator.webdriver ? "&auto=1" : "";    // a browser driven by a program: marked "[auto]" in the search log
         try { const h = document.referrer ? new URL(document.referrer).hostname : ""; if (h && h !== location.hostname) visit_via = h; } catch (e) {}
 
         // a view of the start page is noted in the server's log ("pubscan start: author topics") with where the visitor
@@ -1495,7 +1514,7 @@
             const splash = document.getElementById("div_splash");
             if (!splash || splash.classList.contains("hidden")) return;       // a network or the authors of a topic: not the start page
             const part = start_hash === "#topics" ? "topics" : start_hash === "#about" ? "about" : start_hash === "#comments" ? "comments" : /[?&](authors|topics|field)=/.test(location.search) ? "list" : "";
-            fetch("/gw/index.py?action=start_view&from=" + from + (part ? "&part=" + part : "") + (from === "site" && visit_via ? "&via=" + encodeURIComponent(visit_via) : ""), {keepalive: true}).catch(() => {});
+            fetch("/gw/index.py?action=start_view&from=" + from + (part ? "&part=" + part : "") + (from === "site" && visit_via ? "&via=" + encodeURIComponent(visit_via) : "") + auto_mark, {keepalive: true}).catch(() => {});
         }
         document.addEventListener("DOMContentLoaded", function () { note_start_view(start_view_from()); });
         window.addEventListener("pageshow", function (event) { if (event.persisted) note_start_view("back"); });   // shown again from the browser's page store
@@ -1539,7 +1558,7 @@
             signal = abortController.signal;
 
             const via_now = visit_via; visit_via = "";
-            fetch_network("/gw/index.py?action=get_author_network&author=" + encodedQuery + "&year_from=" + years.from + "&year_to=" + years.to + "&response_type=json&datetime=" + datetime + (via_now ? "&via=" + encodeURIComponent(via_now) : ""), { signal: signal }).then(response =>
+            fetch_network("/gw/index.py?action=get_author_network&author=" + encodedQuery + "&year_from=" + years.from + "&year_to=" + years.to + "&response_type=json&datetime=" + datetime + (via_now ? "&via=" + encodeURIComponent(via_now) : "") + auto_mark, { signal: signal }).then(response =>
             {
                 const reader = response.body.getReader();
                 const decoder = new TextDecoder();
@@ -3420,7 +3439,7 @@ function swap_pub_mobile() {
             return;
         }
         topic_abort = new AbortController();
-        const url = "/gw/index.py?action=topic_authors&term=" + encodeURIComponent(term.term) + "&year_from=" + topic_year_from() + (topic_from ? "&from=" + topic_from : "");
+        const url = "/gw/index.py?action=topic_authors&term=" + encodeURIComponent(term.term) + "&year_from=" + topic_year_from() + (topic_from ? "&from=" + topic_from : "") + auto_mark;
         topic_from = "";
         fetch(url, { signal: topic_abort.signal }).then(response => response.json()).then(data => {
             if (topic_current !== term) return;      // a newer selection replaced this one

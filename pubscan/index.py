@@ -610,6 +610,9 @@ class TableClass():
         via = re.sub(r"[^a-z0-9.-]", "", str(self.pars.get("via", "") or "").lower())[:60]
         if via:
             mark += f" [via {via}]"
+        # "[auto]": the browser says it is driven by a program (navigator.webdriver; the page sends auto=1 then)
+        if str(self.pars.get("auto", "")) == "1":
+            mark += " [auto]"
         # the User-Agent of a browser, "[agent Mozilla/5.0 ...]": a crawler that poses as a browser shows as many
         # addresses with one and the same agent (crawlers that name themselves are marked above, without it)
         if not crawler:

@@ -32,8 +32,15 @@
         try { person = person || localStorage.getItem("pubscan_person") === "1"; } catch (e) {}
         if (person) return load_tag();
         const events = ["pointermove", "pointerdown", "keydown", "wheel", "touchstart"];
+        let first_position = null;    // the browser itself reports a pointer that rests when the page under it changes:
+                                       // only a pointer that changes its position counts
         function moved(event) {
             if (!event.isTrusted) return;
+            if (event.type === "pointermove") {
+                const position = event.screenX + "," + event.screenY;
+                if (first_position === null) first_position = position;
+                if (position === first_position) return;
+            }
             events.forEach(name => window.removeEventListener(name, moved, true));
             try { localStorage.setItem("pubscan_person", "1"); } catch (e) {}
             load_tag();

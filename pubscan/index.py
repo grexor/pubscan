@@ -584,6 +584,7 @@ class TableClass():
         "author_topics": ("author_topics", True),
         "similar_authors": ("similar_authors", True),
         "use": ("use", True),
+        "human": ("human", True),
         "get_likes": ("get_likes", True),
         "like": ("like", True),
         "unlike": ("like", True),
@@ -613,6 +614,10 @@ class TableClass():
         # "[auto]": the browser says it is driven by a program (navigator.webdriver; the page sends auto=1 then)
         if str(self.pars.get("auto", "")) == "1":
             mark += " [auto]"
+        # "[human]": the page has loaded the Google tag for this browser, so the visit is one that Google Analytics
+        # counts (a phone, a desktop browser after its first movement or key; the page sends human=1 then)
+        if str(self.pars.get("human", "")) == "1" and not crawler:
+            mark += " [human]"
         # the User-Agent of a browser, "[agent Mozilla/5.0 ...]": a crawler that poses as a browser shows as many
         # addresses with one and the same agent (crawlers that name themselves are marked above, without it)
         if not crawler:
@@ -775,7 +780,7 @@ class TableClass():
             headers.append(('Cache-Control', 'no-cache'))   # as for the static page: browsers ask before reusing a copy
         if is_json == "png":
             headers.append(('Cache-Control', 'public, max-age=86400'))   # the sites that show link previews keep their own copy anyway
-        if action in ("get_likes", "like", "unlike", "donate_click", "start_view", "use", "get_comments", "comment"):
+        if action in ("get_likes", "like", "unlike", "donate_click", "start_view", "use", "human", "get_comments", "comment"):
             headers.append(('Cache-Control', 'no-store'))
 
         known = recent_addresses.is_known(self.ip)
@@ -871,6 +876,15 @@ class TableClass():
         Counted per day they show which parts of the page are used."""
         what = self.pars.get("what", "")
         self.logme("pubscan use: " + (what if what in USE_EVENTS else "other"))
+        return [self.return_string('{"ok": true}\n')]
+
+    def human(self):
+        """The page has just loaded the Google tag (a phone at once, a desktop browser at the first movement of the
+        pointer, key, wheel or touch): written to the search log as "[human] ...: pubscan human: <address of the
+        page>", nothing else is kept. The requests the page makes from then on carry human=1 and are marked "[human]"
+        too; the first request of a desktop visit comes before anything has moved, and this line is what marks it."""
+        self.pars["human"] = "1"
+        self.logme("pubscan human: " + clean_for_log(self.pars.get("page", ""), 120))
         return [self.return_string('{"ok": true}\n')]
 
     def start_view(self):

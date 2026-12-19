@@ -27,6 +27,10 @@
             tag.async = true;
             tag.src = "https://www.googletagmanager.com/gtag/js?id=G-76DD8WBGLJ";
             document.head.appendChild(tag);
+            // the visit is counted by Google Analytics from here on: noted in the server's log ("pubscan human:"),
+            // and the requests that follow are marked there as "[human]" (human_mark)
+            window.pubscan_human = true;
+            fetch("/gw/index.py?action=human&page=" + encodeURIComponent(location.pathname.slice(0, 120)), {keepalive: true}).catch(() => {});
         }
         let person = /Android|iPhone|iPad|Mobile/.test(navigator.userAgent);    // a phone: counted at once
         try { person = person || localStorage.getItem("pubscan_person") === "1"; } catch (e) {}
@@ -1499,6 +1503,7 @@
         // visit so that the search log shows which searches arrive from a search engine; empty for visits from pubScan itself
         var visit_via = "";
         const auto_mark = navigator.webdriver ? "&auto=1" : "";    // a browser driven by a program: marked "[auto]" in the search log
+        function human_mark() { return window.pubscan_human ? "&human=1" : ""; }    // the Google tag is loaded: marked "[human]" in the search log
         try { const h = document.referrer ? new URL(document.referrer).hostname : ""; if (h && h !== location.hostname) visit_via = h; } catch (e) {}
 
         // a view of the start page is noted in the server's log ("pubscan start: author topics") with where the visitor
@@ -1521,7 +1526,7 @@
             const splash = document.getElementById("div_splash");
             if (!splash || splash.classList.contains("hidden")) return;       // a network or the authors of a topic: not the start page
             const part = start_hash === "#topics" ? "topics" : start_hash === "#about" ? "about" : start_hash === "#comments" ? "comments" : /[?&](authors|topics|field)=/.test(location.search) ? "list" : "";
-            fetch("/gw/index.py?action=start_view&from=" + from + (part ? "&part=" + part : "") + (from === "site" && visit_via ? "&via=" + encodeURIComponent(visit_via) : "") + auto_mark, {keepalive: true}).catch(() => {});
+            fetch("/gw/index.py?action=start_view&from=" + from + (part ? "&part=" + part : "") + (from === "site" && visit_via ? "&via=" + encodeURIComponent(visit_via) : "") + auto_mark + human_mark(), {keepalive: true}).catch(() => {});
         }
         document.addEventListener("DOMContentLoaded", function () { note_start_view(start_view_from()); });
         window.addEventListener("pageshow", function (event) { if (event.persisted) note_start_view("back"); });   // shown again from the browser's page store
@@ -1565,7 +1570,7 @@
             signal = abortController.signal;
 
             const via_now = visit_via; visit_via = "";
-            fetch_network("/gw/index.py?action=get_author_network&author=" + encodedQuery + "&year_from=" + years.from + "&year_to=" + years.to + "&response_type=json&datetime=" + datetime + (via_now ? "&via=" + encodeURIComponent(via_now) : "") + auto_mark, { signal: signal }).then(response =>
+            fetch_network("/gw/index.py?action=get_author_network&author=" + encodedQuery + "&year_from=" + years.from + "&year_to=" + years.to + "&response_type=json&datetime=" + datetime + (via_now ? "&via=" + encodeURIComponent(via_now) : "") + auto_mark + human_mark(), { signal: signal }).then(response =>
             {
                 const reader = response.body.getReader();
                 const decoder = new TextDecoder();
@@ -3446,7 +3451,7 @@ function swap_pub_mobile() {
             return;
         }
         topic_abort = new AbortController();
-        const url = "/gw/index.py?action=topic_authors&term=" + encodeURIComponent(term.term) + "&year_from=" + topic_year_from() + (topic_from ? "&from=" + topic_from : "") + auto_mark;
+        const url = "/gw/index.py?action=topic_authors&term=" + encodeURIComponent(term.term) + "&year_from=" + topic_year_from() + (topic_from ? "&from=" + topic_from : "") + auto_mark + human_mark();
         topic_from = "";
         fetch(url, { signal: topic_abort.signal }).then(response => response.json()).then(data => {
             if (topic_current !== term) return;      // a newer selection replaced this one

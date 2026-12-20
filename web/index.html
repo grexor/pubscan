@@ -20,6 +20,8 @@
     function gtag(){dataLayer.push(arguments);}
     (function () {
         if (navigator.webdriver || /^https?:\/\/(www\.)?(aocr|google|yandex|baidu|bing|yahoo)\.org(\/|$)/i.test(document.referrer)) return;
+        // a crawler that names itself and runs the page (GoogleOther and Googlebot do, with the name of a phone): not counted
+        if (/bot|crawl|spider|slurp|fetch|scrape|preview|monitor|headless|Google|Lightpanda/i.test(navigator.userAgent)) return;
         function load_tag() {
             gtag('js', new Date());
             gtag('config', 'G-76DD8WBGLJ');

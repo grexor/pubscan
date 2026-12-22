@@ -335,6 +335,42 @@ class NewcomerNetworks:
 
 newcomer_networks = NewcomerNetworks()
 
+# A program that reads the site page after page from one address, as a browser with complete headers (22 December 2026:
+# 77,000 author pages in 13 hours from one address as Chrome 152 on Windows, "coming from Google"; two more like it).
+# Counted is not the address, which a university or an office may share, but one browser at that address: the address
+# with the User-Agent and the language (each of the three used one such combination throughout). The busiest combination
+# that was not one of them had 37 pages in an hour.
+BUSY_LIMIT = 300                 # pages without a cookie that one browser at one address gets ...
+BUSY_FOR = 3600                  # ... within this many seconds (rule "too-many-pages")
+BUSY_AGENT = re.compile(r"(Chrome|CriOS|Firefox|FxiOS|Version)/\d")   # a browser; a program that names itself is not counted
+
+
+class BusyBrowsers:
+    """Pages asked for without a cookie, per address, User-Agent and language (in memory, forgotten at a restart).
+    Counted in windows of BUSY_FOR seconds; the last window counts with the part of it that is still within
+    BUSY_FOR. Refused requests count too, so a program stays refused until it slows down."""
+    def __init__(self):
+        self.seen, self.lock = {}, threading.Lock()      # key: [number of the window, pages in it, pages in the window before]
+
+    def busy(self, ip, agent, language, now=None):
+        """Note a page request; True if this browser is over the limit."""
+        now = time.monotonic() if now is None else now
+        window, part = int(now // BUSY_FOR), (now % BUSY_FOR) / BUSY_FOR
+        key = hash((ip, agent, language))
+        with self.lock:
+            entry = self.seen.get(key)
+            if entry is None:
+                if len(self.seen) > 200000:
+                    self.seen = {k: v for k, v in self.seen.items() if v[0] >= window - 1}
+                entry = self.seen[key] = [window, 0, 0]
+            elif entry[0] != window:
+                entry[:] = [window, 0, entry[1] if entry[0] == window - 1 else 0]
+            entry[1] += 1
+            return entry[1] + entry[2] * (1 - part) > BUSY_LIMIT
+
+
+busy_browsers = BusyBrowsers()
+
 class BadRequest(Exception):
     pass
 
@@ -626,7 +662,7 @@ class TableClass():
 
     def posing(self, known):
         """Why this page request is not from the browser its User-Agent names, or "" (known: the address asked for
-        something in the last KNOWN_FOR seconds). Only Chrome and Firefox agents are judged; a crawler that names
+        something in the last KNOWN_FOR seconds). Only Chrome and Firefox agents are judged (too-many-pages: every browser); a crawler that names
         itself is never refused here, except one that names Google from elsewhere.
         no-sec-fetch: Chrome from 80 and Firefox from 90 send Sec-Fetch-Mode with every request; without it the
             program only copied the User-Agent.
@@ -661,6 +697,9 @@ class TableClass():
             as Chrome 110 to 146 on a Mac, with complete headers; a browser updates itself, a list of agents does not.
         not-google: the User-Agent names a crawler of Google and the address is not Google's (from_google; 429, the
             start page included).
+        too-many-pages: more than BUSY_LIMIT pages in an hour without a cookie from one browser (User-Agent and
+            language) at one address (BusyBrowsers; answered 429 with the refusal page, whose link sets the cookie:
+            a person who uses the same browser behind the same address clicks once). Safari is judged here too.
         odd-encoding: Accept-Encoding written without a space after the comma ("zstd,gzip,deflate,br"); Chrome and
             Firefox write "gzip, deflate, br, zstd"."""
         e = self.environ
@@ -669,6 +708,9 @@ class TableClass():
             return "not-google"
         if crawler_name(agent):
             return ""
+        if (not e.get("HTTP_COOKIE") and BUSY_AGENT.search(agent) and "compatible;" not in agent
+                and busy_browsers.busy(self.ip, agent, e.get("HTTP_ACCEPT_LANGUAGE", ""))):
+            return "too-many-pages"
         browser = re.search(r"(Chrome|Firefox)/(\d+)", agent)
         if not browser:
             return ""
@@ -809,7 +851,7 @@ class TableClass():
             elif verdict == "ok" and self.environ.get("HTTP_CACHE_CONTROL"):
                 recent_addresses.admit(self.ip)      # a reload
             if verdict != "ok" and REFUSE_POSING:
-                later = verdict in ("unknown-referrer", "no-reload", "crowded-network", "old-browser", "typed-with-referrer", "save-data", "not-google")
+                later = verdict in ("unknown-referrer", "no-reload", "crowded-network", "old-browser", "typed-with-referrer", "save-data", "not-google", "too-many-pages")
                 self.start("429 Too Many Requests" if later else "403 Forbidden", [('Content-type', 'text/html; charset=utf-8'), ('Cache-Control', 'no-store')] + ([("Retry-After", "3")] if later else []))
                 if method != "HEAD":
                     yield self.return_string(REFUSED_PAGE)

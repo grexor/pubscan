@@ -11,10 +11,10 @@
     <base href="/"> <!-- the page is also served under /topic/<name>: relative asset paths must stay at the root -->
     <!-- Google tag (gtag.js). Not loaded for a visit that arrives from one of the addresses a program gives as its
          origin (it runs a real browser and counted as several hundred visitors an hour in December 2026), nor for a
-         browser that says it is driven by a program (navigator.webdriver). A desktop browser (other such programs
-         pose as Chrome on Linux and on Windows: one page per address, no cookie, nothing moved or typed) is counted
-         from the first movement of the pointer, key, wheel or touch on, and at once on later visits: rather a few
-         visitors less than false ones -->
+         browser that says it is driven by a program (navigator.webdriver). Any other browser (such programs
+         pose as Chrome on Linux and on Windows, and since 22 December 2026 as an iPhone: one page per address, no
+         cookie, nothing moved, touched or typed) is counted from the first movement of the pointer, key, wheel or
+         touch on, and at once on later visits: rather a few visitors less than false ones -->
     <script>
     window.dataLayer = window.dataLayer || [];
     function gtag(){dataLayer.push(arguments);}
@@ -34,8 +34,8 @@
             window.pubscan_human = true;
             fetch("/gw/index.py?action=human&page=" + encodeURIComponent(location.pathname.slice(0, 120)), {keepalive: true}).catch(() => {});
         }
-        let person = /Android|iPhone|iPad|Mobile/.test(navigator.userAgent);    // a phone: counted at once
-        try { person = person || localStorage.getItem("pubscan_person") === "1"; } catch (e) {}
+        let person = false;    // moved or touched something on an earlier visit: counted at once
+        try { person = localStorage.getItem("pubscan_person") === "1"; } catch (e) {}
         if (person) return load_tag();
         const events = ["pointermove", "pointerdown", "keydown", "wheel", "touchstart"];
         let first_position = null;    // the browser itself reports a pointer that rests when the page under it changes:

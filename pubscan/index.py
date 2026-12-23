@@ -48,6 +48,13 @@ try:      # the share picture of an author (card.py) needs Pillow; without it th
         import card as card_module
 except ImportError:
     card_module = None
+try:      # the steps of co-authorship between two researchers (degrees.py, action path); without it only that action is missing
+    try:
+        from pubscan import degrees as degrees_module
+    except ImportError:
+        import degrees as degrees_module
+except Exception:
+    degrees_module = None
 
 # config
 max_nodes = 100
@@ -412,6 +419,7 @@ class ConcurrencyLimiter:
                 self.per_ip[ip] = left
 
 network_limiter = ConcurrencyLimiter(MAX_CONCURRENT_NETWORKS, MAX_CONCURRENT_PER_IP)
+path_limiter = ConcurrencyLimiter(3, 2)      # searches for the path between two researchers (action path): each may take 200 MB for a moment
 
 class Likes():
     """The likes of the site (the heart in the page header): one per browser. The page gives every browser a
@@ -619,6 +627,7 @@ class TableClass():
         "topic_search": ("topic_search", True),
         "author_topics": ("author_topics", True),
         "similar_authors": ("similar_authors", True),
+        "path": ("path", True),
         "use": ("use", True),
         "human": ("human", True),
         "get_likes": ("get_likes", True),
@@ -1569,6 +1578,30 @@ class TableClass():
                 record["aff"], record["cc"], record["aff_year"] = affiliation
             similar.append(record)
         return [self.return_string(json.dumps({"author": {"orcid": GRAPH.orcid(aid), "name": GRAPH.name(aid)}, "similar": similar}) + "\n")]
+
+    def path(self):
+        """The steps of co-authorship between two researchers (a=ORCID, b=ORCID), see degrees.py: {"a", "b": the two,
+        "steps": number or null, "paths": [{"people": [...], "links": [{"n", "papers"}, ...]}, ...]}. Not for crawlers
+        that name themselves: there are more pairs than anybody could read."""
+        if degrees_module is None or GRAPH is None:
+            raise BadRequest("paths between researchers are not available on this server")
+        if crawler_name(self.environ.get("HTTP_USER_AGENT", "")):
+            raise NotFound("not available for programs")
+        GRAPH.refresh_exclusions()
+        ids = []
+        for key in ("a", "b"):
+            aid = GRAPH.lookup(self.parse_orcid(key))
+            if aid is None or aid in GRAPH.hidden:
+                raise NotFound("no publications of this researcher in pubScan")
+            ids.append(aid)
+        if not path_limiter.acquire(self.ip):
+            raise Busy()
+        try:
+            result = degrees_module.answer(GRAPH, *ids)
+        finally:
+            path_limiter.release(self.ip)
+        self.logme(f"pubscan path: {GRAPH.name(ids[0])} {GRAPH.orcid(ids[0])} - {GRAPH.name(ids[1])} {GRAPH.orcid(ids[1])} steps={result['steps']}")
+        return [self.return_string(json.dumps(result) + "\n")]
 
     def similar_list(self, aid, limit=SIMILAR_AUTHORS):
         """[(author id, ids of the main shared topics), ...]: the authors whose topic profile is the most similar to

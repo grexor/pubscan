@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Degrees of separation between researchers – pubScan</title>
+<meta name="description" content="How many degrees of separation lie between two researchers? pubScan finds the shortest chain of co-authors between any two of 10.3 million researchers, with the publications behind every step.">
+<meta name="keywords" content="degrees of separation, degrees of separation between researchers, co-authorship distance, collaboration distance, shortest path between authors, co-author chain, Erdos number, co-authorship network, scientific collaboration, pubScan">
+<link rel="canonical" href="https://pubscan.org/connect">
+<meta property="og:title" content="Degrees of separation between researchers – pubScan">
+<meta property="og:description" content="How many degrees of separation lie between two researchers? pubScan finds the shortest chain of co-authors between any two of 10.3 million researchers, with the publications behind every step.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://pubscan.org/connect">
+<meta property="og:site_name" content="pubScan – scientific discovery">
+<meta property="og:image" content="https://raw.githubusercontent.com/grexor/pubscan/main/web/pubscan_splash.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "WebApplication",
+ "name": "pubScan Connect: degrees of separation between researchers",
+ "url": "https://pubscan.org/connect",
+ "description": "How many degrees of separation lie between two researchers? pubScan finds the shortest chain of co-authors between any two of 10.3 million researchers, with the publications behind every step.",
+ "applicationCategory": "Science",
+ "operatingSystem": "All",
+ "isAccessibleForFree": true,
+ "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+ "isPartOf": {
+  "@id": "https://pubscan.org/#website"
+ },
+ "creator": {
+  "@type": "Person",
+  "name": "Gregor Rot",
+  "url": "https://grexor.github.io"
+ }
+}
+</script>
+<!-- pubScan <https://pubscan.org> - Copyright (C) 2025-2026 Gregor Rot
+     Free software under the GNU Affero General Public License, version 3 (LICENCE.md), with the additional
+     attribution terms of NOTICE.md: the pubScan notice with its link stays visible in the user interface. -->
+    <!-- Google tag (gtag.js): when it is loaded and for whom as in index.html, where the reasons are given -->
+    <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    (function () {
+        if (navigator.webdriver || /^https?:\/\/(www\.)?(aocr|google|yandex|baidu|bing|yahoo)\.org(\/|$)/i.test(document.referrer)) return;
+        // a crawler that names itself and runs the page (GoogleOther and Googlebot do, with the name of a phone): not counted
+        if (/bot|crawl|spider|slurp|fetch|scrape|preview|monitor|headless|Google|Lightpanda/i.test(navigator.userAgent)) return;
+        function load_tag() {
+            gtag('js', new Date());
+            gtag('config', 'G-76DD8WBGLJ');
+            const tag = document.createElement("script");
+            tag.async = true;
+            tag.src = "https://www.googletagmanager.com/gtag/js?id=G-76DD8WBGLJ";
+            document.head.appendChild(tag);
+            // the visit is counted by Google Analytics from here on: noted in the server's log ("pubscan human:"),
+            // and the requests that follow are marked there as "[human]" (human_mark)
+            window.pubscan_human = true;
+            fetch("/gw/index.py?action=human&page=" + encodeURIComponent(location.pathname.slice(0, 120)), {keepalive: true}).catch(() => {});
+        }
+        let person = false;    // moved or touched something on an earlier visit: counted at once
+        try { person = localStorage.getItem("pubscan_person") === "1"; } catch (e) {}
+        if (person) return load_tag();
+        const events = ["pointermove", "pointerdown", "keydown", "wheel", "touchstart"];
+        let first_position = null;    // the browser itself reports a pointer that rests when the page under it changes:
+                                       // only a pointer that changes its position counts
+        function moved(event) {
+            if (!event.isTrusted) return;
+            if (event.type === "pointermove") {
+                const position = event.screenX + "," + event.screenY;
+                if (first_position === null) first_position = position;
+                if (position === first_position) return;
+            }
+            events.forEach(name => window.removeEventListener(name, moved, true));
+            try { localStorage.setItem("pubscan_person", "1"); } catch (e) {}
+            load_tag();
+        }
+        events.forEach(name => window.addEventListener(name, moved, {capture: true, passive: true}));
+    })();
+    </script>
+    <script>if (/Mobi|Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)) document.documentElement.classList.add("phone");</script>
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,400;0,600;1,400&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/statics/fa/css/all.min.css">
+<style>
+/* fonts, colours and boxes as on the start page (web/index.html, .ab_about) */
+* { box-sizing: border-box; }
+body { margin: 0; font-family: 'Source Sans 3', 'Source Sans Pro', 'Segoe UI', Helvetica, Arial, sans-serif; font-size: 14.5px; line-height: 1.5; color: #555555; background: #fafafa; }
+a { color: #2f6fd0; text-decoration: none; }
+a:hover { color: #0041a8; }
+/* the header, as in index.html */
+#div_top { background: rgb(77, 131, 231); padding: 10px 0 5px 10px; font-family: ui-sans-serif, system-ui, sans-serif; font-size: 16px; line-height: 1.5; }
+#div_top img { display: block; }
+.links { color: rgb(232, 232, 232); }
+.links:hover, .links:hover i { color: #ffffff; }
+        .header_tagline { text-align: left; padding: 2px; flex-shrink: 0; min-width: 0; }
+        #toptop_right_menu { margin-left: auto; }     /* at the right edge, also when nothing between it and the tagline grows */
+        /* right side of the header: Leave a comment, Like, Feedback, Share Network at equal distances */
+        .header_actions { display: flex; align-items: center; justify-content: flex-end; gap: 22px; height: 28px; box-sizing: border-box; padding-left: 3px;
+            color: aliceblue; font-size: 15px; white-space: nowrap; }
+        .header_actions a.links { display: inline-flex; align-items: center; line-height: 1; }
+        #btn_home { display: inline-flex; align-items: center; flex-shrink: 0; margin: 0 9px 0 2px; padding: 5px 8px; border: 1px solid rgba(255, 255, 255, 0.55); border-radius: 13px; font-size: 13px; line-height: 1; white-space: nowrap; }
+        #btn_home i { font-size: 12px; }
+        #btn_home:hover { background: rgba(255, 255, 255, 0.16); }
+        html.phone #btn_home { margin: 0 4px 0 0; padding: 5px 6px; }
+        .header_actions a.links i { margin-right: 7px; font-size: 14px; }
+        /* the like: a heart, the word and the number of likes; red and filled once given, a second click takes it back */
+        #btn_like #like_count { margin-left: 6px; padding: 1px 7px; border-radius: 9px; background: rgba(255, 255, 255, 0.22); font-size: 13px; }
+        #btn_like #like_count:empty { display: none; }
+        #btn_like.liked i { color: #ff8fa3; }
+        /* phone: heart and number only, a larger heart to tap */
+        html.phone #btn_like #like_label { display: none; }
+        html.phone #btn_like i { font-size: 17px; margin-right: 0; }
+        html.phone #btn_like #like_count { margin-left: 5px; }
+        html.phone #btn_like { padding: 6px 2px; }
+        html.phone .header_actions { gap: 12px; }
+        html.phone .share_word { display: none; }     /* the share icon alone: the room goes to the title */
+        html.phone #btn_share i { font-size: 17px; margin-right: 0; }
+        html.phone #btn_share { padding: 6px 2px; }
+        @media (max-width: 1150px) { #btn_like #like_label { display: none; } #btn_like #like_count { margin-left: 0; } }     /* narrower windows: heart and number */
+        @media (max-width: 1050px) { .header_actions .share_long { display: none; } }
+        /* "Leave a comment": a pill like the home button, it leads to the comments at the end of the start page */
+        .header_actions a#btn_comment { padding: 5px 12px 5px 11px; border: 1px solid rgba(255, 255, 255, 0.55); border-radius: 14px; font-size: 13.5px; background: rgba(255, 255, 255, 0.08); transition: background 0.15s; }
+        .header_actions a#btn_comment:hover { background: rgba(255, 255, 255, 0.22); }
+        .header_actions a#btn_comment i { font-size: 13px; margin-right: 6px; }
+        #btn_comment .comment_short { display: none; }
+        @media (max-width: 1250px) { #btn_comment .comment_long { display: none; } #btn_comment .comment_short { display: inline; } }
+        html.phone #btn_comment { display: none; }    /* phones: the link at the end of the start page */
+        /* phones: the tagline gives way, and makes room for the name of the author or the topic when there is one */
+        html.phone .header_tagline { flex-shrink: 1; }
+        .tagline_short, html.phone .tagline_long { display: none; }       /* phones: a shorter tagline that fits beside the logo */
+        html.phone .tagline_short { display: block; font-size: 11px; line-height: 13px; }      /* two small lines */
+        @media (max-width: 385px) { html.phone .tagline_short { display: none; } }             /* no room beside the logo: nothing instead of a cut text */
+    /* change log window */
+    .changelog_modal { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 9000; background: rgba(0, 0, 0, 0.35); display: flex; align-items: center; justify-content: center; }
+    .changelog_modal.hidden { display: none; }
+    .changelog_box { background: #ffffff; border-radius: 10px; padding: 22px 28px 20px 28px; max-width: 680px; width: 90%; max-height: 80vh; display: flex; flex-direction: column;
+        box-shadow: 0 8px 40px rgba(0, 0, 0, 0.18); font-family: 'Source Sans Pro', sans-serif; color: #666666; font-size: 14px; line-height: 1.45; text-align: left; }
+    .changelog_head { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; font-size: 18px; color: #a63f3b; padding-bottom: 12px; border-bottom: 1px solid #f0f0f0; }
+    .changelog_head i.fa-history, .changelog_head i.fa-comment-dots { color: #4d7aa8; margin-right: 9px; font-size: 15px; }
+    /* feedback window, and the links that open it */
+    .feedback_box { max-width: 560px; }
+    .feedback_lead { margin: 0 0 14px 0; }
+    .changelog_box a.feedback_option { display: flex; align-items: flex-start; gap: 14px; padding: 12px 14px; margin-bottom: 10px; border: 1px solid #e6e9ee; border-radius: 10px;
+        color: #666666; text-decoration: none; transition: background 0.15s ease, border-color 0.15s ease; }
+    .changelog_box a.feedback_option:hover { background: #f4f8ff; border-color: #c9daee; color: #555555; }
+    a.feedback_option > i { color: #6f9be8; font-size: 20px; width: 26px; text-align: center; margin-top: 4px; flex-shrink: 0; }
+    a.feedback_option b { color: #2f6096; font-weight: 600; font-size: 15.5px; }
+    .feedback_note { color: #9a9a9a; font-size: 13px; margin: 6px 0 0 2px; }
+    html.phone #btn_feedback { display: none; }
+    html.phone .changelog_box { padding: 18px 16px 16px 16px; width: 94%; }
+    .changelog_close { color: #aaaaaa; font-size: 16px; text-decoration: none; padding: 2px 4px; }
+    .changelog_close:hover { color: #525252; }
+    .changelog_body { overflow-y: auto; padding: 14px 6px 0 0; }
+    .changelog_box a { color: #2f6fd0; text-decoration: none; }
+    .changelog_box a:hover { color: #0041a8; }
+    .changelog_box a.changelog_close, .changelog_box a.changelog_close:hover { color: #aaaaaa; }
+.header_tagline { flex-shrink: 1; }       /* a narrower window cuts the tagline, not the buttons */
+.hero { background: linear-gradient(180deg, #eef4fd 0%, #fafafa 100%); border-bottom: 1px solid #ececec; }
+.hero_inner { max-width: 820px; margin: 0 auto; padding: 28px 20px 26px 20px; }
+h1 { margin: 0 0 4px 0; font-size: 24px; line-height: 1.2; font-weight: 600; color: #a63f3b; letter-spacing: -0.01em; }
+.lead { margin: 0 0 18px 0; font-size: 15px; color: #6a6a6a; }
+form { display: flex; gap: 8px; align-items: center; }
+.field { position: relative; flex: 1; min-width: 0; }
+.field i { position: absolute; left: 16px; top: 13px; font-size: 13px; color: #6f9be8; pointer-events: none; }
+input { display: block; width: 100%; height: 40px; font: inherit; font-size: 15px; padding: 0 16px 0 38px; border: 1px solid #c9d3e0; border-radius: 20px; color: #444444; background: #ffffff; box-shadow: 0 2px 10px rgba(40, 60, 90, 0.08); }
+input::placeholder { color: #b3b3b3; }
+input:focus { outline: none; border-color: #6f9be8; box-shadow: 0 0 0 3px rgba(111, 155, 232, 0.22), 0 2px 10px rgba(40, 60, 90, 0.10); }
+button { font: inherit; cursor: pointer; }
+.swap { width: 30px; height: 30px; flex-shrink: 0; border: 0; border-radius: 50%; background: none; color: #8fa3bf; font-size: 13px; }
+.swap:hover { background: #e3ecf9; color: #2f6fd0; }
+.go { height: 40px; flex-shrink: 0; padding: 0 20px; border: 1px solid rgb(77, 131, 231); border-radius: 20px; background: rgb(77, 131, 231); color: #ffffff; font-size: 15px; }
+.go:hover { background: #3a6fd0; border-color: #3a6fd0; }
+.go:disabled { opacity: 0.5; cursor: default; }
+ul.list { position: absolute; z-index: 5; left: 0; right: 0; top: 100%; margin: 6px 0 0; padding: 4px 0; list-style: none; background: #ffffff; border: 1px solid #e6e9ee; border-radius: 10px; box-shadow: 0 4px 16px rgba(40, 60, 90, 0.16); max-height: 300px; overflow-y: auto; }
+ul.list li { padding: 5px 14px; color: #444444; cursor: pointer; }
+ul.list li.on, ul.list li:hover { background: #eef4fb; }
+ul.list small { color: #999999; font-size: 12px; margin-left: 4px; }
+#result { max-width: 820px; margin: 0 auto; padding: 20px 20px 10px 20px; }
+#result:empty { display: none; }
+.big { margin: 0; font-size: 18px; font-weight: 600; color: #444444; }
+.big b { color: #2f6096; font-weight: 600; }
+.big .deg { font-weight: 400; color: #8a8a8a; }
+.note { margin: 1px 0 12px 0; font-size: 13.5px; color: #9a9a9a; }
+.path { background: #ffffff; border: 1px solid #e6e9ee; border-radius: 10px; box-shadow: 0 1px 4px rgba(40, 60, 90, 0.05); padding: 11px 16px 12px 16px; margin: 0 0 10px 0; }
+.path h2 { margin: 0 0 5px 0; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #8a94a3; }
+.person a { font-weight: 600; font-size: 15px; color: #2f6096; }
+.person a:hover { color: #0041a8; }
+.person span { color: #8a8a8a; font-size: 13px; margin-left: 3px; }
+.step { border-left: 2px solid #c9d9f0; margin: 3px 0 3px 5px; padding: 1px 0 1px 14px; font-size: 13.5px; }
+.step div { overflow-wrap: anywhere; }
+.step .meta { color: #9a9a9a; font-size: 12.5px; }
+.about { max-width: 820px; margin: 0 auto; padding: 18px 20px 26px 20px; }
+.about h2 { margin: 0 0 4px 0; font-size: 17px; font-weight: 600; color: #444444; }
+.about p { margin: 0 0 14px 0; }
+.about ol { margin: 0 0 12px 0; padding-left: 20px; }
+.about li { margin: 0 0 4px 0; }
+.about .hint { margin: 0; font-size: 13.5px; color: #8a8a8a; }
+.error { color: #b3423e; }
+footer { background: #f1f4f8; border-top: 1px solid #e3e8ee; color: #7d8794; font-size: 13.5px; }
+.footer_inner { max-width: 820px; margin: 0 auto; padding: 20px 20px 24px 20px; display: grid; grid-template-columns: 1fr 1fr 1.25fr; gap: 14px 36px; }
+footer h3 { margin: 0 0 6px 0; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #5f6b7a; }
+footer p { margin: 0 0 3px 0; }
+footer a { color: #3f6fb5; }
+footer i { width: 18px; margin-right: 7px; font-size: 12px; text-align: center; color: #8fa3bf; }
+footer .small { font-size: 12.5px; line-height: 1.45; color: #99a2ad; }
+@media (max-width: 640px) {
+    .hero_inner { padding: 20px 16px 20px 16px; }
+    h1 { font-size: 21px; }
+    form { flex-direction: column; align-items: stretch; gap: 6px; }
+    input { font-size: 16px; }      /* smaller, and an iPhone zooms into the field */
+    .swap { align-self: center; transform: rotate(90deg); }
+    .go { margin-top: 6px; }
+    #result { padding: 16px 16px 8px 16px; }
+    .about { padding: 16px 16px 24px 16px; }
+    .footer_inner { grid-template-columns: 1fr; padding: 18px 16px 30px 16px; }
+}
+</style>
+</head>
+<body>
+    <div id="div_top">
+        <div style="display: flex; width: 100%; flex-wrap: nowrap; align-items: center;">
+            
+            <!-- the way to the start page in words, for visitors who arrive on the page of an author or a topic
+                 (on the start page too, so that the header is the same everywhere): a house -->
+            <a id="btn_home" class="links" href="https://pubscan.org/" title="pubScan start page: search a researcher, browse research topics" aria-label="pubScan start page"><i class="fas fa-home"></i></a>
+
+            <div style="text-align: left; padding: 2px; flex-shrink: 0;">
+                <a href="https://pubscan.org" title="pubScan: start page">
+                    <img src="/pubscan_logo_small.jpg" alt="pubScan" width="84" height="22" style="height: 22px; width: auto; display: block;">
+                </a>
+            </div>
+
+            
+            <div class="header_tagline">
+                <!-- a link to the start page on every page: the pages of authors and topics name it with these words -->
+                <a href="https://pubscan.org/" title="pubScan: start page" style="display: block; text-decoration: none; color: aliceblue; font-size: 15px; padding-left: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                    <span class="tagline_long">Scientific discovery through co-authorship networks and research topics</span><span class="tagline_short">Scientific discovery:<br>networks and topics</span>
+                </a>
+            </div>
+
+            <div style="text-align: right; padding: 2px; padding-right: 15px; flex-shrink: 0; overflow: hidden;" id="toptop_right_menu">
+                <!-- the items stand at equal distances (styles: .header_actions), with a fixed height and centered vertically -->
+                <div class="header_actions">
+                    <a id="btn_comment" href="https://pubscan.org/#comments" class="links" title="Leave us a comment: it is shown on the start page"><i class="far fa-comment"></i><span class="comment_long">Leave a comment</span><span class="comment_short">Comment</span></a>
+                    <a id="btn_like" href="javascript:void(0)" onclick="return like_pubscan();" class="links" title="Like pubScan"><i class="far fa-heart"></i><span id="like_label">Like</span><span id="like_count"></span></a>
+                    <a id="btn_feedback" href="https://github.com/grexor/pubscan/issues/new" onclick="return open_feedback();" class="links" title="An idea, a problem, a correction: let us know"><i class="far fa-comment-dots"></i>Feedback</a>
+                    <a id=btn_share href='javascript:url_to_clip();' class="links" title="Copy the address of this page"><i class="fas fa-share-alt"></i><span class="share_word">Share</span></a>
+                </div>
+            </div>
+
+        </div>
+    </div>
+<main>
+<div class="hero"><div class="hero_inner">
+<h1>Degrees of separation between two researchers</h1>
+<p class="lead">How far apart are they? The shortest chain of co-authors, where every step is a publication written together.</p>
+<form id="form" autocomplete="off">
+  <div class="field"><i class="fas fa-user"></i><input id="a" placeholder="First researcher" aria-label="First researcher" autocomplete="off" spellcheck="false"></div>
+  <button type="button" class="swap" id="swap" title="Swap the two" aria-label="Swap the two"><i class="fas fa-exchange-alt"></i></button>
+  <div class="field"><i class="fas fa-user"></i><input id="b" placeholder="Second researcher" aria-label="Second researcher" autocomplete="off" spellcheck="false"></div>
+  <button class="go" id="go" disabled>Find</button>
+</form>
+</div></div>
+<div id="result" aria-live="polite"></div>
+<!-- under the search fields; a result comes in between -->
+<section class="about">
+<h2>What are degrees of separation?</h2>
+<p>Researchers are connected through the publications they write together. Two co-authors are one step apart; two people who never published together but share a co-author are two steps apart, and so on. The number of steps is their <b>degrees of separation</b>. This page finds the shortest such chain between any two of the 10.3 million researchers in pubScan, and shows the publications behind every step.</p>
+<h2>How to use it</h2>
+<ol>
+<li>Type the name or the ORCID iD of the first researcher and pick the right person from the list. Do the same for the second: the search starts by itself.</li>
+<li>Read the chain from top to bottom: between two people stand publications they wrote together. If there are several equally short chains, up to five are shown.</li>
+<li>Click a publication to open it, or a name to see the co-authorship network of that person. <b>Share</b> at the top copies the address of the result.</li>
+</ol>
+<p class="hint">Publications with more than 25 authors with an ORCID iD are used only when there is no other connection, because the authors of very large papers often do not know each other.</p>
+</section>
+</main>
+<footer><div class="footer_inner">
+    <div>
+        <h3>pubScan</h3>
+        <!-- the pubScan notice: it must stay visible in every copy and modified version (NOTICE.md) -->
+        <p><a href="https://pubscan.org">pubScan</a> &copy; 2025&ndash;2026 <a href="https://grexor.github.io" target="_grexor">Gregor Rot</a></p>
+        <p>Open Source (<a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_agpl" title="Free software under the GNU Affero General Public License, version 3, without any warranty">AGPL-3.0</a>) at <a href="https://github.com/grexor/pubscan" target="_pubscan_github">GitHub</a></p>
+    </div>
+    <div>
+        <h3>Follow and support</h3>
+        <p><a href="https://bsky.app/profile/grexor.bsky.social" target="_bluesky"><i class="fas fa-cloud"></i>Follow on Bluesky</a></p>
+        <p><a href="https://github.com/grexor/pubscan" target="_pubscan_github"><i class="far fa-star"></i>Star on GitHub</a></p>
+        <p><a id="support" href="https://buy.stripe.com/cNi6oI2ON1Sb1II0O0e3e01" target="_blank" rel="noopener" title="pubScan is free: a contribution supports its further development"><i class="far fa-heart"></i>Support pubScan</a></p>
+        <p><a href="https://github.com/grexor/pubscan/issues/new" onclick="return open_feedback();"><i class="far fa-comment-dots"></i>Give feedback</a></p>
+    </div>
+    <div>
+        <h3>Data</h3>
+        <p>Data from <a href="https://openalex.org" target="_new">OpenAlex</a></p>
+        <p class="small">OpenAlex sometimes assigns a publication to a namesake by mistake: check the publications of a step before relying on it. Shown as it is: no guarantee of accuracy, completeness or timeliness, and no liability for errors or for outcomes of its use.</p>
+    </div>
+</div></footer>
+
+<div id="feedback_modal" class="changelog_modal hidden" onclick="if (event.target === this) close_feedback();">
+    <div class="changelog_box feedback_box" role="dialog" aria-modal="true" aria-label="Feedback">
+        <div class="changelog_head">
+            <div><i class="far fa-comment-dots"></i>Feedback</div>
+            <a class="changelog_close" href="#" onclick="close_feedback(); return false;" title="Close"><i class="fas fa-times"></i></a>
+        </div>
+        <div class="changelog_body">
+            <p class="feedback_lead">Ideas, problems and corrections make pubScan better, and every note is read. Pick what fits: it opens a prepared note on GitHub that you complete and send there.</p>
+            <a class="feedback_option" data-kind="idea" href="https://github.com/grexor/pubscan/issues/new" target="_blank" rel="noopener"><i class="far fa-lightbulb"></i>
+                <span><b>An idea or a comment</b><br>Something you miss, like or would do differently.</span></a>
+            <a class="feedback_option" data-kind="problem" href="https://github.com/grexor/pubscan/issues/new" target="_blank" rel="noopener"><i class="fas fa-bug"></i>
+                <span><b>Something does not work</b><br>The address of this page and your browser are added to the note, so the problem can be found.</span></a>
+            <a class="feedback_option" data-kind="data" href="https://github.com/grexor/pubscan/issues/new" target="_blank" rel="noopener"><i class="far fa-flag"></i>
+                <span><b>Something is wrong in the data</b><br>A publication that is not by an author, a researcher who is missing, two entries for one person.</span></a>
+            <p class="feedback_note">GitHub asks you to sign in; an account is free. Rather not? Write to me on
+                <a href="https://bsky.app/profile/grexor.bsky.social" target="_bluesky" rel="noopener">Bluesky</a>.</p>
+        </div>
+    </div>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const page_title = document.title;
+const chosen = { a: null, b: null };
+function el(tag, cls, ...kids) { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; }
+function choose(key, person) {
+    chosen[key] = person;
+    if (person) $(key).value = person.name;
+    $("go").disabled = !(chosen.a && chosen.b);
+}
+function suggestions(key) {
+    const input = $(key), list = el("ul", "list");
+    let items = [], on = -1, timer = 0, asked = 0;
+    list.hidden = true; input.after(list);
+    const close = () => { list.hidden = true; on = -1; };
+    const pick = i => { asked++; clearTimeout(timer); choose(key, items[i]); close(); if (key === "a" && !chosen.b) $("b").focus(); else if (chosen.a && chosen.b) find(true); };
+    const mark = () => [...list.children].forEach((li, i) => { li.classList.toggle("on", i === on); if (i === on) li.scrollIntoView({ block: "nearest" }); });
+    input.addEventListener("input", () => {
+        choose(key, null); clearTimeout(timer);
+        const text = input.value.trim(), mine = ++asked;
+        if (text.length < 2) return close();
+        timer = setTimeout(async () => {
+            try {
+                const names = await (await fetch("/gw/index.py?action=author_suggest&author_name=" + encodeURIComponent(text))).json();
+                if (mine !== asked) return;
+                items = names.map(n => ({ name: n.slice(0, -20), orcid: n.slice(-19) }));
+                list.replaceChildren(...items.map((p, i) => {
+                    const li = el("li", "", p.name + " ", el("small", "", p.orcid));
+                    li.addEventListener("mousedown", e => e.preventDefault());
+                    li.addEventListener("click", () => pick(i));
+                    return li;
+                }));
+                on = -1; list.hidden = !items.length;
+            } catch (e) { if (mine === asked) close(); }
+        }, 160);
+    });
+    input.addEventListener("keydown", e => {
+        if (e.key === "Escape") return close();
+        if (list.hidden) return;
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); on = (on + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length; mark(); }
+        else if (e.key === "Enter") { e.preventDefault(); pick(Math.max(on, 0)); }
+    });
+    input.addEventListener("blur", () => setTimeout(close, 150));
+}
+function paper_link(p) {
+    const a = el("a", "", p.title || p.id);
+    a.href = p.pmid ? "https://pubmed.ncbi.nlm.nih.gov/" + p.pmid : p.doi ? "https://doi.org/" + encodeURIComponent(p.doi).replace(/%2F/g, "/") : "https://openalex.org/" + p.id;
+    a.target = "_blank"; a.rel = "noopener";
+    return a;
+}
+function person_row(p) {
+    const a = el("a", "", p.name || p.orcid); a.href = "/" + p.orcid; a.target = "_blank"; a.title = "Open the network of " + (p.name || p.orcid);
+    const about = [p.aff, p.n.toLocaleString("en") + (p.n === 1 ? " publication" : " publications")].filter(Boolean).join(", ");
+    return el("div", "person", a, " ", el("span", "", about));
+}
+function step_row(link) {
+    const box = el("div", "step");
+    for (const p of link.papers) box.append(el("div", "", paper_link(p), " ", el("span", "meta", "(" + (p.pub_year ? p.pub_year + ", " : "") + p.authors + " authors with an ORCID iD)")));
+    if (link.n > link.papers.length) box.append(el("div", "meta", "and " + (link.n - link.papers.length) + " more together"));
+    return box;
+}
+let run = 0;
+async function find(push) {
+    if (!chosen.a || !chosen.b) return;
+    const mine = ++run, out = $("result");
+    const address = "?a=" + chosen.a.orcid + "&b=" + chosen.b.orcid;
+    if (push && location.search !== address) history.pushState(null, "", address);
+    out.replaceChildren(el("p", "note", "Searching…"));
+    let d, status;
+    const url = "/gw/index.py?action=path&a=" + encodeURIComponent(chosen.a.orcid) + "&b=" + encodeURIComponent(chosen.b.orcid)
+        + (navigator.webdriver ? "&auto=1" : "") + (window.pubscan_human ? "&human=1" : "");      // marks in the search log, as in index.html
+    for (let tries = 0; tries < 4; tries++) {       // a busy server (503: a few searches at a time) is asked again
+        if (tries) await new Promise(done => setTimeout(done, 1000));
+        if (mine !== run) return;
+        try { const r = await fetch(url); status = r.status; d = await r.json(); } catch (e) { status = 0; }
+        if (status !== 503) break;
+    }
+    if (mine !== run) return;
+    if (status !== 200) {
+        const why = status === 503 ? "The server is busy, please try again in a few seconds." : status === 404 ? "pubScan has no publications for one of the two." : "This did not work, please try again.";
+        return out.replaceChildren(el("p", "error", why));
+    }
+    choose("a", { name: d.a.name || d.a.orcid, orcid: d.a.orcid }); choose("b", { name: d.b.name || d.b.orcid, orcid: d.b.orcid });
+    document.title = d.a.name + " and " + d.b.name + ": degrees of separation – pubScan";
+    const an = d.a.name, bn = d.b.name, big = el("p", "big");
+    out.replaceChildren(big);
+    if (d.steps === null) { big.append("No chain of co-authors connects " + an + " and " + bn + "."); return; }
+    if (d.steps === 0) { big.append("This is the same researcher twice."); return; }
+    if (d.steps === 1) big.append(an + " and " + bn + " are ", el("b", "", "co-authors"));
+    else big.append(an + " and " + bn + " are ", el("b", "", String(d.steps)), " steps apart", el("span", "deg", " (" + d.steps + " degrees of separation)"));
+    out.append(el("p", "note", d.any_size ? "Connected only through publications with more than " + d.limit + " authors, whose authors may not know each other."
+        : "Counting publications with up to " + d.limit + " authors with an ORCID iD." + (d.paths.length > 1 ? " These " + d.paths.length + " shortest chains share nobody but the two ends." : "")));
+    d.paths.forEach((path, i) => {
+        const box = el("section", "path");
+        if (d.paths.length > 1) box.append(el("h2", "", "Chain " + (i + 1)));
+        path.people.forEach((p, k) => { box.append(person_row(p)); if (path.links[k]) box.append(step_row(path.links[k])); });
+        out.append(box);
+    });
+}
+function from_address() {
+    const q = new URLSearchParams(location.search), ok = /^\d{4}-\d{4}-\d{4}-\d{3}[\dXx]$/;
+    for (const key of ["a", "b"]) { const v = q.get(key) || ""; if (ok.test(v)) choose(key, { name: v, orcid: v }); else { choose(key, null); $(key).value = ""; } }
+    if (chosen.a && chosen.b) find(false); else { run++; $("result").replaceChildren(); document.title = page_title; }
+}
+suggestions("a"); suggestions("b");
+$("form").addEventListener("submit", e => { e.preventDefault(); find(true); });
+$("swap").addEventListener("click", () => { const a = chosen.a, b = chosen.b, ta = $("a").value, tb = $("b").value; choose("a", b); choose("b", a); $("a").value = tb; $("b").value = ta; find(true); });
+window.addEventListener("popstate", from_address);
+from_address();
+
+// ---- the header as on the other pages: like, feedback, share (the same functions as in index.html)
+var like_id_value = "";
+function like_id() {
+    if (like_id_value) return like_id_value;
+    try { like_id_value = localStorage.getItem("pubscan_like_id") || ""; } catch (e) {}
+    if (!/^[0-9a-f]{32}$/.test(like_id_value)) {
+        const bytes = new Uint8Array(16);
+        (window.crypto || window.msCrypto).getRandomValues(bytes);
+        like_id_value = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+        try { localStorage.setItem("pubscan_like_id", like_id_value); } catch (e) {}
+    }
+    return like_id_value;
+}
+function show_likes(state) {
+    if (!state || typeof state.likes !== "number") return;
+    const button = document.getElementById("btn_like");
+    const liked = !!state.liked;
+    button.classList.toggle("liked", liked);
+    button.querySelector("i").className = (liked ? "fas" : "far") + " fa-heart";
+    document.getElementById("like_label").textContent = liked ? "Liked" : "Like";
+    document.getElementById("like_count").textContent = state.likes > 0 ? state.likes.toLocaleString("en-US") : "";
+    button.title = liked ? "You like pubScan. Thank you! (click again to take it back)" : "Like pubScan";
+}
+function get_likes() {
+    fetch("/gw/index.py?action=get_likes&b=" + like_id()).then(r => r.json()).then(show_likes).catch(() => {});
+}
+function like_pubscan() {
+    const undo = document.getElementById("btn_like").classList.contains("liked");   // a second click takes the like back
+    fetch("/gw/index.py?action=" + (undo ? "unlike" : "like") + "&b=" + like_id(), { headers: { "X-Pubscan-Like": "1" } }).then(r => r.json()).then(show_likes).catch(() => {});
+    return false;
+}
+
+function feedback_url(kind) {
+    const page = window.location.href;
+    let title = "", body = "";
+    if (kind === "idea") body = "My idea or comment:\n\n\n\n---\nPage: " + page;
+    else if (kind === "problem") {
+        title = "Problem: ";
+        body = "What happened, and what did you expect?\n\n\n\n---\nPage: " + page + "\nBrowser: " + navigator.userAgent;
+    } else {
+        title = "Data: ";
+        body = "Page: " + page + "\n\nWhat is wrong? For example: a publication of a step that is not by this author, a researcher who is missing, two entries for one person.\n\n";
+    }
+    return "https://github.com/grexor/pubscan/issues/new?title=" + encodeURIComponent(title) + "&body=" + encodeURIComponent(body);
+}
+function open_feedback() {
+    $("feedback_modal").querySelectorAll("a.feedback_option").forEach(a => { a.href = feedback_url(a.getAttribute("data-kind")); });
+    $("feedback_modal").classList.remove("hidden");
+    return false;
+}
+function close_feedback() { $("feedback_modal").classList.add("hidden"); }
+document.addEventListener("keydown", e => { if (e.key === "Escape") close_feedback(); });
+function url_to_clip() { navigator.clipboard.writeText(window.location.href).catch(err => alert("Failed to copy URL: " + err)); }
+for (const kind of ["click", "auxclick"]) $("support").addEventListener(kind, e => { if (kind === "click" || e.button === 1) fetch("/gw/index.py?action=donate_click&place=footer", {keepalive: true}).catch(() => {}); });
+get_likes();
+</script>
+</body>
+</html>

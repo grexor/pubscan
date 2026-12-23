@@ -167,7 +167,12 @@ h1 { margin: 0 0 4px 0; font-size: 24px; line-height: 1.2; font-weight: 600; col
 form { display: flex; gap: 8px; align-items: center; }
 .field { position: relative; flex: 1; min-width: 0; }
 .field i { position: absolute; left: 16px; top: 13px; font-size: 13px; color: #6f9be8; pointer-events: none; }
-input { display: block; width: 100%; height: 40px; font: inherit; font-size: 15px; padding: 0 16px 0 38px; border: 1px solid #c9d3e0; border-radius: 20px; color: #444444; background: #ffffff; box-shadow: 0 2px 10px rgba(40, 60, 90, 0.08); }
+input { display: block; width: 100%; height: 40px; font: inherit; font-size: 15px; padding: 0 40px 0 38px; border: 1px solid #c9d3e0; border-radius: 20px; color: #444444; background: #ffffff; box-shadow: 0 2px 10px rgba(40, 60, 90, 0.08); }
+/* the x that empties a field: there while something is in it */
+.clear { position: absolute; right: 4px; top: 4px; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 16px; background: none; color: #999999; cursor: pointer; }
+.clear:hover, .clear:focus-visible { background: #eef3fb; color: #444444; outline: none; }
+.field .clear i { position: static; color: inherit; font-size: 14px; }
+input:placeholder-shown ~ .clear { display: none; }
 input::placeholder { color: #b3b3b3; }
 input:focus { outline: none; border-color: #6f9be8; box-shadow: 0 0 0 3px rgba(111, 155, 232, 0.22), 0 2px 10px rgba(40, 60, 90, 0.10); }
 button { font: inherit; cursor: pointer; }
@@ -260,9 +265,9 @@ footer .small { font-size: 12.5px; line-height: 1.45; color: #99a2ad; }
 <h1>Degrees of separation between two researchers</h1>
 <p class="lead">How far apart are they? The shortest chain of co-authors, where every step is a publication written together.</p>
 <form id="form" autocomplete="off">
-  <div class="field"><i class="fas fa-user"></i><input id="a" placeholder="First researcher" aria-label="First researcher" autocomplete="off" spellcheck="false"></div>
+  <div class="field"><i class="fas fa-user"></i><input id="a" placeholder="First researcher" aria-label="First researcher" autocomplete="off" spellcheck="false"><button type="button" class="clear" title="Clear" aria-label="Clear the first researcher"><i class="fas fa-times"></i></button></div>
   <button type="button" class="swap" id="swap" title="Swap the two" aria-label="Swap the two"><i class="fas fa-exchange-alt"></i></button>
-  <div class="field"><i class="fas fa-user"></i><input id="b" placeholder="Second researcher" aria-label="Second researcher" autocomplete="off" spellcheck="false"></div>
+  <div class="field"><i class="fas fa-user"></i><input id="b" placeholder="Second researcher" aria-label="Second researcher" autocomplete="off" spellcheck="false"><button type="button" class="clear" title="Clear" aria-label="Clear the second researcher"><i class="fas fa-times"></i></button></div>
   <button class="go" id="go" disabled>Find</button>
 </form>
 </div></div>
@@ -365,6 +370,7 @@ function suggestions(key) {
         else if (e.key === "Enter") { e.preventDefault(); pick(Math.max(on, 0)); }
     });
     input.addEventListener("blur", () => setTimeout(close, 150));
+    input.parentNode.querySelector(".clear").addEventListener("click", () => { input.value = ""; input.dispatchEvent(new Event("input")); input.focus(); });
 }
 function paper_link(p) {
     const a = el("a", "", p.title || p.id);

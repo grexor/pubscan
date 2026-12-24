@@ -90,6 +90,7 @@ START_FROM = ("direct", "site", "author", "topic", "start", "back", "reload")   
 START_PARTS = ("topics", "about", "list", "comments")   # the part of the start page that was asked for (start_view, part=)
 TOPIC_SOURCES = ("chip", "panel", "browse", "search")   # where on the page a topic list was opened from (topic_authors, from=; for the search log)
 USE_EVENTS = ("node", "edge", "open", "double", "similar", "coauthor", "paper", "pub", "list", "share")   # what a visitor did on the page of a network (action use, what=; for the search log)
+MAX_LIST_NODES = 200             # authors of the network on screen a publication list is compared with (get_author_publications, nodes=)
 SIMILAR_TOPICS = 8               # similar researchers (similar_authors): the main topics of the author that are compared ...
 SIMILAR_PER_TOPIC = 20000        # ... the authors read for each of them at most (those with about as many publications on it) ...
 SIMILAR_FINALISTS = 60           # ... the best of them, whose whole topic profile is compared with the author's ...
@@ -618,7 +619,6 @@ class TableClass():
         "get_update_date": ("get_update_date", False),
         "get_author_network": ("get_author_network", True),
         "get_author_publications": ("get_author_publications", True),
-        "publication_authors": ("publication_authors", True),
         "author_suggest": ("author_suggest", True),
         "suggest": ("suggest", True),
         "author_search": ("author_search", True),
@@ -1210,7 +1210,10 @@ class TableClass():
     def author_publications_body(self, author, coauthor, year_from, year_to):
         """One JSON line: the list of publications, newest first, each {"id": OpenAlex work id, "pmid", "doi",
         "title", "pub_year"} (pmid and doi are null when the publication has none; a DOI is only stored for
-        publications without a PubMed id, whose link it is)."""
+        publications without a PubMed id, whose link it is).
+        With nodes=<ORCID,ORCID,...> (the authors in the network on screen, sent by the page on a desktop) every
+        publication also has "n_authors", its number of authors with an ORCID iD, and "nodes", the positions in that
+        list of those who are among them: the page shows both, and a click on the publication makes them stand out."""
         if GRAPH is None:
             raise BadRequest("the publication data is not available on this server")
         pubs = self.capped_pubs(author) # newest first, at most MAX_PUBS_PER_AUTHOR
@@ -1229,25 +1232,19 @@ class TableClass():
             pubs = [p for p in pubs if inside(GRAPH.year(p))]
             if coauthor is None: # the center node of a filtered network keeps at most 200 publications
                 pubs = pubs[:200]
-        yield self.return_string(json.dumps(GRAPH.records(pubs))+"\n")
-
-    def publication_authors(self):
-        """The authors of one publication of the list of an author (author=ORCID, work=OpenAlex work id):
-        {"work": "W...", "authors": [ORCID, ...]} in the order of the publication, those with an ORCID iD. Asked for
-        when a publication is clicked. The author is needed because the publications are not indexed by their work id:
-        only the list of that author is looked through."""
-        if GRAPH is None:
-            raise BadRequest("the publication data is not available on this server")
-        GRAPH.refresh_exclusions()
-        author = self.parse_orcid("author")
-        work = self.pars.get("work", "")
-        if not re.fullmatch(r"W[0-9]{1,15}", work):
-            raise BadRequest("work must be an OpenAlex work id")
-        number = int(work[1:])
-        for p in self.capped_pubs(author):
-            if GRAPH.work(p) == number:
-                return [self.return_string(json.dumps({"work": work, "authors": [GRAPH.orcid(a) for a in GRAPH.authors(p).tolist()]}) + "\n")]
-        raise NotFound("no such publication of this author")
+        records = GRAPH.records(pubs)
+        shown = {}           # author id -> position in the list of the page
+        for i, orcid in enumerate(self.pars.get("nodes", "").split(",")[:MAX_LIST_NODES]):
+            aid = GRAPH.lookup(orcid) if ORCID_RE.match(orcid.upper()) else None
+            if aid is not None:
+                shown[aid] = i
+        if shown:
+            ids = np.array(sorted(shown), dtype=np.int32)
+            for p, record in zip(pubs, records):
+                authors = GRAPH.authors(p)
+                record["n_authors"] = int(authors.shape[0])
+                record["nodes"] = [shown[a] for a in np.intersect1d(authors, ids).tolist()]
+        yield self.return_string(json.dumps(records)+"\n")
 
     # ---- the page itself, for the address of an author or a topic
 

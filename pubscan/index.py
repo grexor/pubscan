@@ -89,7 +89,7 @@ DONATE_PLACES = ("banner", "footer", "about", "end")   # where on the page a don
 START_FROM = ("direct", "site", "author", "topic", "start", "back", "reload")   # where a view of the start page came from (start_view, from=; for the search log)
 START_PARTS = ("topics", "about", "list", "comments")   # the part of the start page that was asked for (start_view, part=)
 TOPIC_SOURCES = ("chip", "panel", "browse", "search")   # where on the page a topic list was opened from (topic_authors, from=; for the search log)
-USE_EVENTS = ("node", "edge", "open", "double", "similar", "coauthor", "pub", "list", "share")   # what a visitor did on the page of a network (action use, what=; for the search log)
+USE_EVENTS = ("node", "edge", "open", "double", "similar", "coauthor", "paper", "pub", "list", "share")   # what a visitor did on the page of a network (action use, what=; for the search log)
 SIMILAR_TOPICS = 8               # similar researchers (similar_authors): the main topics of the author that are compared ...
 SIMILAR_PER_TOPIC = 20000        # ... the authors read for each of them at most (those with about as many publications on it) ...
 SIMILAR_FINALISTS = 60           # ... the best of them, whose whole topic profile is compared with the author's ...
@@ -618,6 +618,7 @@ class TableClass():
         "get_update_date": ("get_update_date", False),
         "get_author_network": ("get_author_network", True),
         "get_author_publications": ("get_author_publications", True),
+        "publication_authors": ("publication_authors", True),
         "author_suggest": ("author_suggest", True),
         "suggest": ("suggest", True),
         "author_search": ("author_search", True),
@@ -660,7 +661,7 @@ class TableClass():
         if str(self.pars.get("auto", "")) == "1":
             mark += " [auto]"
         # "[human]": the page has loaded the Google tag for this browser, so the visit is one that Google Analytics
-        # counts (a phone, a desktop browser after its first movement or key; the page sends human=1 then)
+        # counts (after the first movement, key or touch, at once on a later visit; the page sends human=1 then)
         if str(self.pars.get("human", "")) == "1" and not crawler:
             mark += " [human]"
         # the User-Agent of a browser, "[agent Mozilla/5.0 ...]": a crawler that poses as a browser shows as many
@@ -923,15 +924,16 @@ class TableClass():
         else is kept (no author, no publication). what: node, edge (a click on a co-author or on a link of the
         network), open (the button "Open the network of ..." of a selected co-author), double (a double click on a
         co-author, which opens the network too), similar (a click on a similar researcher), coauthor (a click in the
-        list of co-authors), pub (a click on a publication), list (phone: the list of publications opened), share.
+        list of co-authors), paper (desktop: a publication marked, its authors stand out in the network), pub (a
+        publication opened), list (phone: the list of publications opened), share.
         Counted per day they show which parts of the page are used."""
         what = self.pars.get("what", "")
         self.logme("pubscan use: " + (what if what in USE_EVENTS else "other"))
         return [self.return_string('{"ok": true}\n')]
 
     def human(self):
-        """The page has just loaded the Google tag (a phone at once, a desktop browser at the first movement of the
-        pointer, key, wheel or touch): written to the search log as "[human] ...: pubscan human: <address of the
+        """The page has just loaded the Google tag (at the first movement of the pointer, key, wheel or touch, at once
+        on a later visit): written to the search log as "[human] ...: pubscan human: <address of the
         page>", nothing else is kept. The requests the page makes from then on carry human=1 and are marked "[human]"
         too; the first request of a desktop visit comes before anything has moved, and this line is what marks it."""
         self.pars["human"] = "1"
@@ -1228,6 +1230,24 @@ class TableClass():
             if coauthor is None: # the center node of a filtered network keeps at most 200 publications
                 pubs = pubs[:200]
         yield self.return_string(json.dumps(GRAPH.records(pubs))+"\n")
+
+    def publication_authors(self):
+        """The authors of one publication of the list of an author (author=ORCID, work=OpenAlex work id):
+        {"work": "W...", "authors": [ORCID, ...]} in the order of the publication, those with an ORCID iD. Asked for
+        when a publication is clicked. The author is needed because the publications are not indexed by their work id:
+        only the list of that author is looked through."""
+        if GRAPH is None:
+            raise BadRequest("the publication data is not available on this server")
+        GRAPH.refresh_exclusions()
+        author = self.parse_orcid("author")
+        work = self.pars.get("work", "")
+        if not re.fullmatch(r"W[0-9]{1,15}", work):
+            raise BadRequest("work must be an OpenAlex work id")
+        number = int(work[1:])
+        for p in self.capped_pubs(author):
+            if GRAPH.work(p) == number:
+                return [self.return_string(json.dumps({"work": work, "authors": [GRAPH.orcid(a) for a in GRAPH.authors(p).tolist()]}) + "\n")]
+        raise NotFound("no such publication of this author")
 
     # ---- the page itself, for the address of an author or a topic
 

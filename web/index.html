@@ -474,6 +474,7 @@
                 open_author(link.getAttribute("data-query"));
                 return;
             }
+            if (mark_clicked_paper(e)) return;
             if (e.target.closest("#div_pub table a")) note_use("pub");
         });
         // phone: a co-author is selected in the network, the header of the publication list is not on screen: the
@@ -581,7 +582,92 @@
             original_colors = {};
         }
 
+        // ---- desktop: a click on a publication of the list marks it, and its authors stand out in the network: the
+        // other nodes and edges fade. The marked row has the link that opens the publication (so has the icon at the
+        // end of every row). A second click, a click on the empty part of the network or Escape ends it. ----
+        const FADED_NODE = { color: { background: "#f4f4f4", border: "#e4e4e4", highlight: { background: "#f4f4f4", border: "#e4e4e4" } } };
+        const LABEL_COLOR = "#454545", FADED_LABEL = "#d8d8d8", EDGE_LABEL_COLOR = "#a1a1a1", FADED_EDGE_LABEL = "#ececec";
+        const EDGE_COLOR = { color: "#e6e6e6", highlight: "#FAA0A0" };                            // light, but dark enough to tell dashed from full lines
+        const PAPER_EDGE = { color: "#a8a8a8", highlight: "#FAA0A0" }, FADED_EDGE = { color: "#f6f6f6", highlight: "#FAA0A0" };
+        let paper_row = null;                  // the marked row of the list
+        let paper_authors = null;              // ORCID iDs that stand out in the network (null: the network is as usual)
+        const paper_cache = {};                // work id -> ORCID iDs of its authors
+
+        function node_font(id) {
+            return { size: Math.round(node_fonts[id] * label_size_factor), color: !paper_authors || paper_authors.has(id) ? LABEL_COLOR : FADED_LABEL };
+        }
+
+        function show_paper_authors(ids) {     // null: the usual colors again
+            if (!ids && !paper_authors) return;
+            paper_authors = ids;
+            if (!globalThis.my_network || !nodes_dataset.update) return;
+            restyle_nodes(Object.keys(node_styles).map(id => ({ id: id, ...node_styles[id], ...(ids && !ids.has(id) ? FADED_NODE : {}), font: node_font(id) })));
+            edges_dataset.update(edges_dataset.get().map(edge => {
+                const between = !ids || (ids.has(edge.from) && ids.has(edge.to));      // both ends are authors of the publication
+                return { id: edge.id, color: !ids ? EDGE_COLOR : between ? PAPER_EDGE : FADED_EDGE, font: { color: between ? EDGE_LABEL_COLOR : FADED_EDGE_LABEL } };
+            }));
+        }
+
+        function unmark_paper() {
+            if (paper_row) {
+                paper_row.classList.remove("pub_marked");
+                const more = paper_row.querySelector(".pub_more");
+                if (more) more.remove();
+                paper_row = null;
+            }
+            show_paper_authors(null);
+        }
+
+        function mark_paper(row) {
+            unmark_paper();
+            if (!globalThis.my_network) return;
+            color_node_clear();
+            globalThis.my_network.unselectAll();
+            network_used = true;               // the network stays as it is when the window changes its size
+            paper_row = row;
+            row.classList.add("pub_marked");
+            const open = row.querySelector("a.pub_open");
+            const more = document.createElement("div");
+            more.className = "pub_more";
+            more.innerHTML = (open ? '<a href="' + esc(open.href) + '" target="' + esc(open.target) + '" rel="noopener">' + esc(open.title) + ' <i class="fas fa-external-link-alt"></i></a>' : "") + "<span></span>";
+            row.cells[1].appendChild(more);
+            note_use("paper");
+            const work = row.getAttribute("data-work");
+            const show = (authors) => {
+                paper_cache[work] = authors;
+                if (paper_row !== row) return; // another publication has been marked meanwhile, or none
+                const shown = authors.map(a => String(a)).filter(a => node_styles[a]);
+                const n = authors.length;
+                more.querySelector("span").textContent = format_count(n) + (n === 1 ? " author" : " authors") + " with an ORCID iD, "
+                    + (shown.length === n ? (n === 1 ? "" : "all ") + "in this network" : format_count(shown.length) + " in this network");
+                if (shown.length > 1) show_paper_authors(new Set(shown));      // one author alone: nothing to show, the network stays as it is
+            };
+            if (paper_cache[work]) return show(paper_cache[work]);
+            fetch("/gw/index.py?action=publication_authors&author=" + encodeURIComponent(row.closest("table").getAttribute("data-author")) + "&work=" + encodeURIComponent(work))
+                .then(response => { if (!response.ok) throw new Error(response.status); return response.json(); })
+                .then(data => show(data.authors))
+                .catch(() => { if (paper_row === row) more.querySelector("span").textContent = "The authors could not be loaded"; });
+        }
+
+        // a click in the list of publications; true: it marked a publication or took the mark away. Clicks on the
+        // links that open the publication, and clicks with a modifier key (new tab), are left to the browser.
+        function mark_clicked_paper(e) {
+            const row = e.target.closest("#div_pub tr.pub_row");
+            if (!row || !plain_click(e) || e.target.closest("a.pub_open, .pub_more")) return false;
+            if (!e.target.closest("a") && String(window.getSelection())) return false;   // text has been selected
+            e.preventDefault();
+            if (row === paper_row) unmark_paper(); else mark_paper(row);
+            return true;
+        }
+
+        document.addEventListener("keydown", function (e) {
+            if (e.key !== "Escape" || !paper_row || /^(INPUT|TEXTAREA)$/.test((e.target || {}).tagName)) return;
+            if (["feedback_modal", "changelog_modal"].some(id => !document.getElementById(id).classList.contains("hidden"))) return;
+            unmark_paper();
+        });
+
         function color_node(search) {
+            unmark_paper();
             color_node_clear();
             if (!nodes_dataset.get) { // no network on screen yet
                 return;
@@ -913,7 +999,7 @@
             label_size_frame = requestAnimationFrame(() => {
                 label_size_frame = null;
                 if (globalThis.my_network && nodes_dataset.update) {
-                    restyle_nodes(Object.keys(node_fonts).map(id => ({ id: id, font: { size: Math.round(node_fonts[id] * label_size_factor) } })));
+                    restyle_nodes(Object.keys(node_fonts).map(id => ({ id: id, font: node_font(id) })));
                 }
             });
         }
@@ -1076,6 +1162,7 @@
         node_extents = {};
         node_fonts = {};
         original_colors = {};
+        paper_row = paper_authors = null;
         nodes_dataset = new vis.DataSet(nodes_all.map(node => {
             const l = layout.nodes[node.id];
             node_styles[node.id] = node_style(l);
@@ -1107,17 +1194,17 @@
             borderWidthSelected: 3,
                 font: {
                     size: 35, // Adjust the font size here
-                    color: '#454545',
+                    color: LABEL_COLOR,
                     face: 'arial',
                 },
           },
           edges: {
-            color: { color: '#e6e6e6', highlight: '#FAA0A0' },  // light, but dark enough to tell dashed from full lines
+            color: EDGE_COLOR,
             smooth: false,  // straight edges: curved "dynamic" edges need the physics simulation, which is off
             font: {
               size: edge_labels_shown() ? EDGE_LABEL_SIZE : 0,  // the labels (shared publications) are drawn only when switched on
               face: 'arial',
-              color: '#a1a1a1',
+              color: EDGE_LABEL_COLOR,
             },
             //selectionWidth: 1,
           },
@@ -1194,6 +1281,9 @@
             }            
             clickTimeout = setTimeout(() => {
                 clickTimeout = null;
+                const paper_marked = !!paper_row;
+                unmark_paper();
+                if (paper_marked && !params.nodes.length && !params.edges.length) return;   // the list stays
                 document.getElementById("div_pub").innerHTML = "Click on a node or edge to show publication information.";
                 open_float(null);
                 if (params.nodes.length > 0) { // node click
@@ -1422,7 +1512,21 @@
             if (coauthor) {
                 url += "&coauthor=" + encodeURIComponent(coauthor);
             }
-            fetch_publications(url, header);
+            fetch_publications(url, header, author);
+        }
+
+        // Row of the list on a desktop: a click marks the publication (mark_paper), the icon at the end opens it
+        function publication_row(e) {
+            const work = /^W\d+$/.test(String(e.id)) ? String(e.id) : "";
+            const link = publication_link(e);
+            if (isMobile() || !work) return "<tr><td>" + esc(e.pub_year) + "&nbsp;&nbsp;</td><td>" + link + "</td></tr>";
+            const holder = document.createElement("template");
+            holder.innerHTML = link;
+            const url = holder.content.firstElementChild.getAttribute("href");
+            const place = url.startsWith("https://pubmed.") ? "PubMed" : url.startsWith("https://doi.org/") ? "DOI" : "OpenAlex";
+            const label = place === "DOI" ? "Open the publication (DOI)" : "Open in " + place;
+            return '<tr class="pub_row" data-work="' + work + '"><td>' + esc(e.pub_year) + '&nbsp;&nbsp;</td><td>' + link
+                + ' <a class="pub_open" href="' + esc(url) + '" target="_' + work + '" rel="noopener" title="' + label + '" aria-label="' + label + '"><i class="fas fa-external-link-alt"></i></a></td></tr>';
         }
 
         // Title of a publication as a link: to PubMed when it has a PubMed id, else to its DOI, else to its OpenAlex page
@@ -1436,7 +1540,7 @@
             return url ? "<a href='" + esc(url) + "' target='_" + (id || "blank") + "' rel='noopener'>" + title + "</a>" : title;
         }
 
-        function fetch_publications(url, header) {
+        function fetch_publications(url, header, author) {
             document.getElementById("div_pub").insertAdjacentHTML("beforeend", '<div id="pub_loading" class="pub_loading"><i class="fas fa-circle-notch fa-spin"></i>&nbsp; Loading publications&hellip;</div>');
             fetch(url + "&datetime=" + new Date().toISOString()).then(response =>
             {
@@ -1467,9 +1571,9 @@
                                 // newest year first; within a year the order of the server stays (newest first), the sort is stable
                                 const sorted_data = pub_list.sort((a, b) => (parseInt(b.pub_year, 10) || 0) - (parseInt(a.pub_year, 10) || 0));
                                 html_add = "";
-                                html_add += "<table border=10>"
+                                html_add += '<table border=10 data-author="' + esc(author) + '">';
                                 for (const e of sorted_data) {
-                                    html_add += "<tr><td>" + esc(e.pub_year) + "&nbsp;&nbsp;</td><td>" + publication_link(e) + "</td></tr>";
+                                    html_add += publication_row(e);
                                 }           
                                 html_add += "</table>"
                                 const loading = document.getElementById("pub_loading");
@@ -2265,6 +2369,16 @@
     .pub_loading { color: #aaaaaa; padding: 4px 0 8px 0; }
     /* the publication list of the publications pane: a little smaller than the header above it (phones keep the larger print) */
     html:not(.phone) #div_pub table[border="10"] td { font-size: 13px; }
+    /* desktop: a click on a publication marks it and shows its authors in the network */
+    #div_pub .pub_row { cursor: pointer; }
+    #div_pub .pub_row td { padding: 1px 3px; }
+    #div_pub .pub_row:hover td { background-color: #f3f6fa; }
+    #div_pub .pub_row.pub_marked td { background-color: #e6effb; }
+    #div_pub .pub_open { margin-left: 3px; font-size: 10px; color: #b4b4b4; }
+    #div_pub .pub_open:hover { color: #0041a8; }
+    #div_pub .pub_more { padding: 3px 0 2px 0; color: #777777; }
+    #div_pub .pub_more a { margin-right: 10px; font-weight: 600; }
+    #div_pub .pub_more a i { font-size: 10px; }
     /* the same step smaller in the tables of the Topics and Co-authors panels and in the Log panel */
     html:not(.phone) #div_author_topics td, html:not(.phone) #div_coauthors td { font-size: 13px; }
     html:not(.phone) #div_log { font-size: 13px; line-height: 19px; }
@@ -3232,6 +3346,7 @@ function swap_pub_mobile() {
 
     Click node to show publications.<br>
     Click edge to show co-authored publications.<br>
+    Click publication in the list to show its authors in the network.<br>
     <span style="color: #a52a2a; font-weight: 600;">Double-click node to re-center network to clicked author.</span><br>
     Node size: proportional to the publications shared with the central author.<br>
     Node color: cluster of co-authors who publish together.<br>

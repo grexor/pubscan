@@ -41,6 +41,7 @@ from unidecode import unidecode
 
 # next to the pipeline that also reads it: <repository>/openalex/exclusions.tab
 EXCLUSIONS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "openalex", "exclusions.tab")
+NETWORK_PUBS = 200      # the network of an author shows the co-authors of the newest 200 publications (top_coauthors of index.py)
 HIDDEN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "openalex", "hidden_authors.tab")
 
 
@@ -148,6 +149,7 @@ class Graph:
             for name in self.AFFILIATION_FILES:
                 setattr(self, name, mapped(os.path.join(folder, name + ".npy")))
             self.has_affiliations = int(self.author_institution.shape[0]) == self.n_authors    # built for these authors
+        self._alone = {}                # author -> no co-author (see alone)
         self.refresh_exclusions(every=0)
 
     # ---- exclusions
@@ -199,6 +201,7 @@ class Graph:
             self.excluded_pubs = {a: np.array(sorted(s), dtype=np.int32) for a, s in pubs.items()}
             self.excluded_authors = {p: np.array(sorted(s), dtype=np.int32) for p, s in authors.items()}
             self.exclusions = found
+            self._alone = {}
             self.hidden = frozenset(hidden)
             self.hidden_orcids = frozenset(hidden.values())
             self._exclusions_file = seen
@@ -251,6 +254,20 @@ class Graph:
         pubs = self.author_pubs[self.author_pubs_off[i]:self.author_pubs_off[i + 1]]
         out = self.excluded_pubs.get(i)
         return pubs if out is None else pubs[~np.isin(pubs, out)]
+
+    def alone(self, i):
+        """True when nobody else of the data is an author of one of the newest NETWORK_PUBS publications of author i: the
+        network of the author is a single node. Looked up once per author and kept until the exclusions change."""
+        known = self._alone
+        found = known.get(i)
+        if found is None:
+            pubs = self.pubs(i)[:NETWORK_PUBS].astype(np.int64)
+            several = pubs[self.pub_authors_off[pubs + 1] - self.pub_authors_off[pubs] > 1]
+            found = not any((self.authors(p) != i).any() for p in several.tolist())     # (an author can stand twice on a publication)
+            if len(known) > 1_000_000:
+                known.clear()
+            known[i] = found
+        return found
 
     # ---- publications
     def authors(self, p):

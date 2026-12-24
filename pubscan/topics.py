@@ -217,32 +217,45 @@ class Topics:
             hi = min(hi, lo + limit)
         return self._ids(self.term_authors[lo:hi]), self._term_counts(lo, hi), self._years(self.term_years[lo:hi])
 
-    def top_authors(self, t, n, year_from=None, hidden=()):
+    def top_authors(self, t, n, year_from=None, hidden=(), leave_out=None):
         """(number of authors, ids, counts, newest years of the first n of them) of term t, strongest first, as lists;
-        year_from keeps the authors with a publication from that year on, hidden (author ids) are left out. Only
+        year_from keeps the authors with a publication from that year on, hidden (author ids) are left out, and so are
+        the authors for whom leave_out(id) is true: the next ones of the list take their places. leave_out is asked for
+        the authors read only, so the number of authors is without them only when the whole list has been read. Only
         the years are read for the whole term, and only with a year_from: the rest is read for the n authors."""
         lo, hi = int(self.term_off[t]), int(self.term_off[t + 1])
         keep = self._from_year(self.term_years[lo:hi], year_from) if year_from is not None else None
-        total = hi - lo if keep is None else int(np.count_nonzero(keep))
+        kept = None if keep is None else np.flatnonzero(keep)
+        length = hi - lo if keep is None else int(kept.shape[0])
         drop = []                              # places of the hidden authors on the list (in most terms: none)
         for a in hidden:
             place = self._place(t, a, lo, hi)
             if place is not None and (keep is None or keep[place]):
                 drop.append(place)
-        total -= len(drop)
-        take = n + len(drop)
-        if keep is None:
-            end = min(lo + take, hi)
-            places = np.arange(0, end - lo)
-            ids, counts, years = self._ids(self.term_authors[lo:end]), self._term_counts(lo, end), self._years(self.term_years[lo:end])
-        else:
-            places = np.flatnonzero(keep)[:take]
-            at = places + lo
-            ids, counts, years = self._ids(self.term_authors[at]), self._term_counts_at(at), self._years(self.term_years[at])
-        if drop:
-            shown = ~np.isin(places, drop)
-            ids, counts, years = ids[shown], counts[shown], years[shown]
-        return total, ids[:n].tolist(), counts[:n].tolist(), years[:n].tolist()
+        out, left_out, start, take = [], 0, 0, n + len(drop)
+        while start < length and len(out) < n:
+            end = min(start + take, length)
+            if keep is None:
+                places = np.arange(start, end)
+                a, b = lo + start, lo + end
+                ids, counts, years = self._ids(self.term_authors[a:b]), self._term_counts(a, b), self._years(self.term_years[a:b])
+            else:
+                places = kept[start:end]
+                at = places + lo
+                ids, counts, years = self._ids(self.term_authors[at]), self._term_counts_at(at), self._years(self.term_years[at])
+            if drop:
+                shown = ~np.isin(places, drop)
+                ids, counts, years = ids[shown], counts[shown], years[shown]
+            for row in zip(ids.tolist(), counts.tolist(), years.tolist()):
+                if len(out) == n:
+                    break
+                if leave_out is not None and leave_out(row[0]):
+                    left_out += 1
+                else:
+                    out.append(row)
+            start = end
+        total = length - len(drop) - (left_out if len(out) < n else 0)
+        return total, [r[0] for r in out], [r[1] for r in out], [r[2] for r in out]
 
     def _place(self, t, a, lo, hi):
         """Place (0 = first) of author a on the whole list of term t, or None. Looked up once per pair and kept: it is
@@ -258,12 +271,23 @@ class Topics:
             self._places[(t, a)] = place
         return place
 
-    def rank(self, t, a, within):
-        """Place (1 = first) of author a among the first `within` authors of term t, or None."""
+    def rank(self, t, a, within, hidden=(), leave_out=None):
+        """Place (1 = first) of author a among the first `within` authors of term t, or None; counted as top_authors
+        lists them, without the hidden authors and those for whom leave_out(id) is true. (Three times as many
+        authors are looked through: more than two of three are never left out.)"""
         lo = int(self.term_off[t])
-        hi = min(lo + within, int(self.term_off[t + 1]))
-        hit = np.flatnonzero(self._ids(self.term_authors[lo:hi]) == a)
-        return int(hit[0]) + 1 if hit.size else None
+        hi = min(lo + (3 * within if hidden or leave_out else within), int(self.term_off[t + 1]))
+        ids = self._ids(self.term_authors[lo:hi])
+        hit = np.flatnonzero(ids == a)
+        if not hit.size or a in hidden or (leave_out is not None and leave_out(a)):
+            return None
+        place = 1
+        for b in ids[:int(hit[0])].tolist():
+            if b not in hidden and not (leave_out is not None and leave_out(b)):
+                place += 1
+                if place > within:
+                    return None
+        return place
 
     def _first_below(self, stored, lo, hi, value):
         """First place in [lo, hi) of a piece that is sorted from the largest value down whose value is below `value`

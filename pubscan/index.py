@@ -1500,7 +1500,7 @@ class TableClass():
                 authors = []          # topics found: the list shows them and their top authors, no name matches
             n = SUGGEST_TOPIC_AUTHORS if len(terms) == 1 else SUGGEST_TOPIC_AUTHORS_EACH
             for term in terms:
-                _, ids, counts, years = TOPICS.top_authors(term["term"], n, hidden=GRAPH.hidden)
+                _, ids, counts, years = TOPICS.top_authors(term["term"], n, hidden=GRAPH.hidden, leave_out=GRAPH.alone)
                 topics.append(dict(term, authors=[{"orcid": GRAPH.orcid(a), "name": GRAPH.name(a), "n": int(c), "year": int(y) if y > 0 else None}
                                                   for a, c, y in zip(ids, counts, years)]))
         first = {k: v for k, v in topics[0].items() if k != "authors"} if topics else None   # "topic", "topic_authors": the answer as it was with one topic
@@ -1551,7 +1551,8 @@ class TableClass():
     def topic_authors_data(self, term, year_from=None):
         """The answer of topic_authors for a term id: {"term", "n_total", "authors": [{"orcid", "name", "n", "year"}, ...]}."""
         GRAPH.refresh_exclusions()
-        n_total, ids, counts, years = TOPICS.top_authors(term, MAX_TOPIC_AUTHORS, year_from, GRAPH.hidden)   # without the hidden authors (openalex/hidden_authors.tab)
+        # without the hidden authors (openalex/hidden_authors.tab) and those without a co-author, whose network is a single node
+        n_total, ids, counts, years = TOPICS.top_authors(term, MAX_TOPIC_AUTHORS, year_from, GRAPH.hidden, GRAPH.alone)
         authors = [{"orcid": GRAPH.orcid(a), "name": GRAPH.name(a), "n": int(c), "year": int(y) if y > 0 else None}
                    for a, c, y in zip(ids, counts, years)]
         return {"term": TOPICS.term_record(term), "n_total": n_total, "authors": authors}
@@ -1683,7 +1684,7 @@ class TableClass():
         n_total = len(result)
         result = result[:limit]
         for rec in result:   # is the author among the top authors of the term (the list topic_authors shows)?
-            rec["rank"] = TOPICS.rank(rec["term"], aid, MAX_TOPIC_AUTHORS)
+            rec["rank"] = TOPICS.rank(rec["term"], aid, MAX_TOPIC_AUTHORS, GRAPH.hidden, GRAPH.alone)
         return n_total, result
 
 # ---- web/index.html as the server sends it (action page; the content is put together in pages.py)

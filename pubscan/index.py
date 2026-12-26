@@ -55,6 +55,13 @@ try:      # the steps of co-authorship between two researchers (degrees.py, acti
         import degrees as degrees_module
 except Exception:
     degrees_module = None
+try:      # the citations (citations.py); without them the pages show none
+    try:
+        from pubscan import citations as citations_module
+    except ImportError:
+        import citations as citations_module
+except Exception:
+    citations_module = None
 
 # config
 max_nodes = 100
@@ -89,7 +96,8 @@ DONATE_PLACES = ("banner", "footer", "about", "end")   # where on the page a don
 START_FROM = ("direct", "site", "author", "topic", "start", "back", "reload")   # where a view of the start page came from (start_view, from=; for the search log)
 START_PARTS = ("topics", "about", "list", "comments")   # the part of the start page that was asked for (start_view, part=)
 TOPIC_SOURCES = ("chip", "panel", "browse", "search")   # where on the page a topic list was opened from (topic_authors, from=; for the search log)
-USE_EVENTS = ("node", "edge", "open", "double", "similar", "coauthor", "paper", "pub", "list", "share")   # what a visitor did on the page of a network (action use, what=; for the search log)
+TOPIC_ORDERS = ("citations", "publications")   # the orders of a topic list (action topic_authors, sort=) next to the default, by adjusted citations
+USE_EVENTS = ("node", "edge", "open", "double", "similar", "coauthor", "paper", "pub", "list", "share", "sort")   # what a visitor did on the page of a network (action use, what=; for the search log)
 MAX_LIST_NODES = 200             # authors of the network on screen a publication list is compared with (get_author_publications, nodes=)
 SIMILAR_TOPICS = 8               # similar researchers (similar_authors): the main topics of the author that are compared ...
 SIMILAR_PER_TOPIC = 20000        # ... the authors read for each of them at most (those with about as many publications on it) ...
@@ -132,6 +140,22 @@ GRAPH = graph_module.load(GRAPH_DIR, os.environ.get("pubscan_EXCLUSIONS") or gra
 # without it the topic search actions answer with an error, everything else is unaffected
 TOPICS_DIR = os.environ.get("pubscan_TOPICS") or (os.path.join(DATA_DIR, "topics") if DATA_DIR else None)
 TOPICS = topics_module.load(TOPICS_DIR) if GRAPH is not None else None
+# citations of the publications and of the authors on a topic (openalex/db_citations.py; default: <data folder>/citations):
+# an addition, so files that are missing, or were built for other data, leave the rest as it is
+CITATIONS_DIR = os.environ.get("pubscan_CITATIONS") or (os.path.join(DATA_DIR, "citations") if DATA_DIR else None)
+try:
+    CITATIONS = citations_module.load(CITATIONS_DIR, GRAPH, TOPICS) if citations_module is not None else None
+except Exception as error:
+    CITATIONS = None
+    print(f"pubscan: no citations: {error}", file=sys.stderr)
+
+def publication_records(pubs):
+    """The publications as the page lists them (Graph.records), each with "cited", its number of citations in OpenAlex."""
+    records = GRAPH.records(pubs)
+    if CITATIONS is not None:
+        for p, record in zip(pubs, records):
+            record["cited"] = CITATIONS.of_publication(p)
+    return records
 
 def sample_edges(edges, count, center_id):
     """Random sample of edges that is the same whenever the same network is requested: the generator is seeded
@@ -1185,7 +1209,7 @@ class TableClass():
     def get_author_publications(self):
         """Publications of one author (author=ORCID) or shared by two (author + coauthor), with the
         optional year filter. Called when a node or an edge is clicked, so the network response does
-        not have to carry every publication list."""
+        not have to carry every publication list. sort=citations: the most cited first instead of the newest."""
         if GRAPH is not None:
             GRAPH.refresh_exclusions()
         author = self.parse_orcid("author")
@@ -1194,7 +1218,7 @@ class TableClass():
         year_to = self.parse_year("year_to")
         if year_from is not None and year_to is not None and year_from > year_to:
             year_from, year_to = year_to, year_from
-        return self.author_publications_body(author, coauthor, year_from, year_to)
+        return self.author_publications_body(author, coauthor, year_from, year_to, self.pars.get("sort", "") == "citations")
 
     def parse_orcid(self, key):
         value = sanitize_value(unidecode(self.pars.get(key, "")[:MAX_AUTHOR_LENGTH])).upper()
@@ -1207,16 +1231,25 @@ class TableClass():
         aid = GRAPH.lookup(orcid)
         return GRAPH.pubs(aid)[:MAX_PUBS_PER_AUTHOR].tolist() if aid is not None else []
 
-    def author_publications_body(self, author, coauthor, year_from, year_to):
+    def author_publications_body(self, author, coauthor, year_from, year_to, by_citations=False):
         """One JSON line: the list of publications, newest first, each {"id": OpenAlex work id, "pmid", "doi",
-        "title", "pub_year"} (pmid and doi are null when the publication has none; a DOI is only stored for
+        "title", "pub_year", "cited"} (cited: citations in OpenAlex; pmid and doi are null when the publication has none; a DOI is only stored for
         publications without a PubMed id, whose link it is).
         With nodes=<ORCID,ORCID,...> (the authors in the network on screen, sent by the page on a desktop) every
         publication also has "n_authors", its number of authors with an ORCID iD, and "nodes", the positions in that
-        list of those who are among them: the page shows both, and a click on the publication makes them stand out."""
+        list of those who are among them: the page shows both, and a click on the publication makes them stand out.
+        by_citations (sort=citations): the most cited first, of equally cited ones the newest. For one author these are
+        the most cited of all the publications, not of the newest MAX_PUBS_PER_AUTHOR: the list of an author with more
+        than that then holds other publications than the list by year. The publications shared by two authors are the
+        same in both orders, those behind the edge."""
         if GRAPH is None:
             raise BadRequest("the publication data is not available on this server")
-        pubs = self.capped_pubs(author) # newest first, at most MAX_PUBS_PER_AUTHOR
+        by_citations = by_citations and CITATIONS is not None
+        if by_citations and coauthor is None:
+            aid = GRAPH.lookup(author)
+            pubs = GRAPH.pubs(aid).tolist() if aid is not None else []      # all of them, newest first
+        else:
+            pubs = self.capped_pubs(author) # newest first, at most MAX_PUBS_PER_AUTHOR
         if coauthor is not None:
             other = set(self.capped_pubs(coauthor))
             pubs = [p for p in pubs if p in other] # same intersection as the edge weight in the network
@@ -1230,9 +1263,13 @@ class TableClass():
                     return False
                 return True
             pubs = [p for p in pubs if inside(GRAPH.year(p))]
-            if coauthor is None: # the center node of a filtered network keeps at most 200 publications
+            if coauthor is None and not by_citations: # the center node of a filtered network keeps at most 200 publications
                 pubs = pubs[:200]
-        records = GRAPH.records(pubs)
+        if by_citations and pubs:
+            order = np.argsort(-CITATIONS.of_publications(pubs), kind="stable")      # stable: of equally cited ones the newest first
+            limit = MAX_PUBS_PER_AUTHOR if coauthor is not None or (year_from is None and year_to is None) else 200
+            pubs = [pubs[i] for i in order[:limit].tolist()]
+        records = publication_records(pubs)
         shown = {}           # author id -> position in the list of the page
         for i, orcid in enumerate(self.pars.get("nodes", "").split(",")[:MAX_LIST_NODES]):
             aid = GRAPH.lookup(orcid) if ORCID_RE.match(orcid.upper()) else None
@@ -1273,11 +1310,11 @@ class TableClass():
             term = TOPICS.named(name) if TOPICS is not None else None   # (the whole name: a suggestion is made from its first words only)
             if term:
                 head = {"title": f"{term['name']}: top authors and researchers | pubScan",
-                        "description": f"Top researchers in {term['name']} ({pages_module.topic_kind_label(term)}): the authors publishing most on the topic, ranked by number of "
-                                       f"publications, out of {term['n_authors']:,} researchers and {term['n_pubs']:,} publications. Open their co-authorship networks on pubScan.",
+                        "description": f"Top researchers in {term['name']} ({pages_module.topic_kind_label(term)}): the most cited authors on the topic, with citations adjusted for the number of "
+                                       f"authors, and the authors publishing most on it, out of {term['n_authors']:,} researchers and {term['n_pubs']:,} publications. Open their co-authorship networks on pubScan.",
                         "url": SITE_URL + pages_module.topic_path(term["name"])}
                 index = bool(TOPICS.named_kinds(name) & INDEXED_KINDS)   # the address of a topic or a subfield (a keyword named alike shares it): not the list of a keyword alone
-                if not self.pars.get("since"):   # the list of an "active since" address is fetched by the page
+                if not self.pars.get("since") and self.pars.get("sort") not in TOPIC_ORDERS:   # the list of an "active since" address, or one in another order, is fetched by the page
                     slots = pages_module.topic_slots(term, self.topic_authors_data(term["term"]), datetime.date.today().year)
         elif GRAPH is not None:
             orcid = path.rsplit("_", 1)[-1].upper()
@@ -1301,10 +1338,11 @@ class TableClass():
                         head["image"] = f"{SITE_URL}/card/{GRAPH.orcid(aid)}.png"
                         head["image_alt"] = f"The co-authorship network of {name}"
                     n_topics, topics = self.author_topic_list(aid) if TOPICS is not None and TOPICS.has_author_layout else (0, [])
+                    chips = self.author_topic_list(aid, "topic", None, pages_module.TOPIC_CHIPS, best=True)[1] if topics else []
                     slots = pages_module.author_slots({
-                        "orcid": GRAPH.orcid(aid), "name": name, "affiliation": affiliation, "n_shown": len(shown), "publications": GRAPH.records(shown),
+                        "orcid": GRAPH.orcid(aid), "name": name, "affiliation": affiliation, "n_shown": len(shown), "publications": publication_records(shown),
                         "coauthors": [{"orcid": GRAPH.orcid(c), "name": GRAPH.name(c), "n": shared, "weight": weight, "affiliation": GRAPH.affiliation(c)} for c, shared, weight in coauthors],
-                        "n_coauthors": n_coauthors, "topics": topics, "n_topics": n_topics})
+                        "n_coauthors": n_coauthors, "topics": topics, "n_topics": n_topics, "chips": chips})
         if path != "" and slots is None:   # another address (a topic list "active since", an address that names nobody): without the text of the start page as well
             slots = {"start_text": ""}
         if path != "" and head is None:    # the address names nobody: not found (or not known now: the data is not loaded)
@@ -1534,8 +1572,10 @@ class TableClass():
         return [topic_index()[1]]
 
     def topic_authors(self):
-        """Authors publishing on one term (term=<id> from topic_suggest), most publications first:
-        {"term": {...}, "authors": [{"orcid", "name", "n", "year"}, ...]}. year_from keeps only authors
+        """Authors publishing on one term (term=<id> from topic_suggest): {"term": {...}, "authors": [{"orcid", "name", "n",
+        "year"}, ...]}, the most cited first (citations adjusted for the number of authors, see citations.py and
+        topic_authors_data), with sort=citations by citations that are not adjusted, with sort=publications those with
+        the most publications. year_from keeps only authors
         whose newest publication on the term is from that year or later."""
         if TOPICS is None:
             raise BadRequest("topic search is not available on this server")
@@ -1545,24 +1585,52 @@ class TableClass():
         term = int(value)
         year_from = self.parse_year("year_from")
         source = self.pars.get("from", "")
-        self.logme(f"pubscan topic: {TOPICS.terms[term]['name']} ({term}) year_from={year_from}" + (f" from={source}" if source in TOPIC_SOURCES else ""))
-        return [self.return_string(json.dumps(self.topic_authors_data(term, year_from)) + "\n")]
+        order = self.pars.get("sort", "") if self.pars.get("sort", "") in TOPIC_ORDERS else ""
+        self.logme(f"pubscan topic: {TOPICS.terms[term]['name']} ({term}) year_from={year_from}" + (f" sort={order}" if order else "") + (f" from={source}" if source in TOPIC_SOURCES else ""))
+        return [self.return_string(json.dumps(self.topic_authors_data(term, year_from, order)) + "\n")]
 
-    def topic_authors_data(self, term, year_from=None):
-        """The answer of topic_authors for a term id: {"term", "n_total", "authors": [{"orcid", "name", "n", "year"}, ...]}."""
+    def topic_authors_data(self, term, year_from=None, order=""):
+        """The answer of topic_authors for a term id: {"term", "n_total", "sort", "min_publications", "authors": [{"orcid", "name",
+        "n", "year", "cited", "adjusted"}, ...]}: n publications on the term with `cited` citations, `adjusted` when adjusted
+        for the number of authors (citations.py). "sort" is the order of the list: "adjusted", the default, and "citations"
+        (order "citations"), both among the authors with at least "min_publications" publications on the term;
+        "publications" when asked for (order "publications") and when no author is on the list asked for ("fallback":
+        the order asked for). "window": [first, last year] when the adjusted citations count the publications of
+        these years only, and the minimum of the default order is then one of publications in these years. Without citation data the order is by publications and there is no "sort" and no "cited"."""
         GRAPH.refresh_exclusions()
         # without the hidden authors (openalex/hidden_authors.tab) and those without a co-author, whose network is a single node
-        n_total, ids, counts, years = TOPICS.top_authors(term, MAX_TOPIC_AUTHORS, year_from, GRAPH.hidden, GRAPH.alone)
-        authors = [{"orcid": GRAPH.orcid(a), "name": GRAPH.name(a), "n": int(c), "year": int(y) if y > 0 else None}
-                   for a, c, y in zip(ids, counts, years)]
-        return {"term": TOPICS.term_record(term), "n_total": n_total, "authors": authors}
+        places = []
+        n_total, ids, counts, years = TOPICS.top_authors(term, MAX_TOPIC_AUTHORS, year_from, GRAPH.hidden, GRAPH.alone, places)
+        rows = None
+        if CITATIONS is not None and order != "publications":
+            rows = CITATIONS.top_authors(term, MAX_TOPIC_AUTHORS, year_from, GRAPH.hidden, GRAPH.alone, plain=order == "citations")
+        by_citations = bool(rows)
+        if not by_citations:
+            cited, adjusted = CITATIONS.of_places(term, places) if CITATIONS is not None else ([None] * len(ids), [None] * len(ids))
+            rows = [(a, c, y, n, w) for a, c, y, n, w in zip(ids, counts, years, cited, adjusted)]
+        authors = [{"orcid": GRAPH.orcid(a), "name": GRAPH.name(a), "n": int(c), "year": int(y) if y > 0 else None} for a, c, y, _, _ in rows]
+        data = {"term": TOPICS.term_record(term), "n_total": n_total, "authors": authors}
+        if CITATIONS is not None:
+            data["sort"] = "publications" if not by_citations else "citations" if order == "citations" else "adjusted"
+            data["min_publications"] = CITATIONS.min_publications
+            if CITATIONS.window:                 # the years whose publications the adjusted citations count
+                data["window"] = list(CITATIONS.window)
+            if not by_citations and order != "publications":
+                data["fallback"] = order or "adjusted"       # the list that was asked for and has no author
+            for author, (_, _, _, cited, adjusted) in zip(authors, rows):
+                author["cited"] = int(cited)
+                if adjusted is not None:
+                    author["adjusted"] = int(round(adjusted))
+        return data
 
     def author_topics(self):
         """The terms (topics, subfields, keywords) an author publishes on, most publications first:
-        {"author": {"orcid", "name"}, "n_total", "topics": [{"term", "name", "kind", "subfield", "n", "year", "rank", "n_authors"}, ...]}.
-        rank is the author's position among the authors of the term when within the first MAX_TOPIC_AUTHORS, else null;
+        {"author": {"orcid", "name"}, "n_total", "topics": [{"term", "name", "kind", "subfield", "n", "year", "rank", "rank_by", "n_authors"}, ...]}.
+        rank is the author's position among the top authors of the term as its list shows them (term_rank: by adjusted
+        citations, rank_by "adjusted", else "publications") when within the first MAX_TOPIC_AUTHORS, else null;
         n_authors the number of authors of the term. kind=topic|subfield|keyword restricts the kind; year_from keeps
-        terms with a publication from that year on; limit=<n> returns the first n terms only (the topic labels of the page)."""
+        terms with a publication from that year on; limit=<n> returns the first n terms only; order=rank puts the terms
+        on which the author ranks best first (the topic labels of the page: kind=topic, limit=3, order=rank)."""
         if TOPICS is None or not TOPICS.has_author_layout:
             raise BadRequest("topics per author are not available on this server")
         orcid = self.parse_orcid("author")
@@ -1575,7 +1643,7 @@ class TableClass():
             return [self.return_string(json.dumps({"author": {"orcid": orcid, "name": ""}, "n_total": 0, "topics": []}) + "\n")]
         limit = self.pars.get("limit", "")
         limit = min(max(int(limit), 1), MAX_AUTHOR_TOPICS) if limit.isdigit() else MAX_AUTHOR_TOPICS
-        n_total, result = self.author_topic_list(aid, kind, year_from, limit)
+        n_total, result = self.author_topic_list(aid, kind, year_from, limit, best=self.pars.get("order", "") == "rank")
         return [self.return_string(json.dumps({"author": {"orcid": GRAPH.orcid(aid), "name": GRAPH.name(aid)}, "n_total": n_total, "topics": result}) + "\n")]
 
     def similar_authors(self):
@@ -1667,8 +1735,21 @@ class TableClass():
                 break
         return result
 
-    def author_topic_list(self, aid, kind="", year_from=None, limit=MAX_AUTHOR_TOPICS):
-        """(number of terms, the first limit of them as the records of author_topics) for an author id."""
+    def term_rank(self, t, aid, n):
+        """(place, by) of an author among the top authors of term t as the list of the term shows them
+        (topic_authors_data): by "adjusted" citations among the authors with the minimum of publications, or by
+        "publications" where the term has no such list or there are no citation data. The place is None when the
+        author is not among the first MAX_TOPIC_AUTHORS. n: the author's publications on the term."""
+        if CITATIONS is not None and CITATIONS.listed(t):
+            if n < CITATIONS.min_publications:
+                return None, "adjusted"
+            return CITATIONS.rank(t, aid, MAX_TOPIC_AUTHORS, GRAPH.hidden, GRAPH.alone), "adjusted"
+        return TOPICS.rank(t, aid, MAX_TOPIC_AUTHORS, GRAPH.hidden, GRAPH.alone), "publications"
+
+    def author_topic_list(self, aid, kind="", year_from=None, limit=MAX_AUTHOR_TOPICS, best=False):
+        """(number of terms, the first limit of them as the records of author_topics) for an author id: the terms with
+        the most publications first; best: the terms on which the author ranks best first (of equal ranks the term
+        with more authors), then the others by publications."""
         ids, counts, years = TOPICS.author_terms_of(aid)
         if year_from is not None:
             keep = years >= year_from
@@ -1682,9 +1763,13 @@ class TableClass():
                            "n_authors": int(rec["n_authors"])})
         result.sort(key=lambda r: (-r["n"], -(r["year"] or 0)))   # most publications first, newest first among equals
         n_total = len(result)
-        result = result[:limit]
+        if not best:
+            result = result[:limit]
         for rec in result:   # is the author among the top authors of the term (the list topic_authors shows)?
-            rec["rank"] = TOPICS.rank(rec["term"], aid, MAX_TOPIC_AUTHORS, GRAPH.hidden, GRAPH.alone)
+            rec["rank"], rec["rank_by"] = self.term_rank(rec["term"], aid, rec["n"])
+        if best:             # (a stable sort: the terms without a rank stay in the order by publications)
+            result.sort(key=lambda r: (0, r["rank"], -r["n_authors"]) if r["rank"] else (1, 0, 0))
+            result = result[:limit]
         return n_total, result
 
 # ---- web/index.html as the server sends it (action page; the content is put together in pages.py)

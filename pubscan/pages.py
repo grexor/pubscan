@@ -173,19 +173,19 @@ def affiliation_html(affiliation):
             + (f" ({year})" if year else "") + '"><i class="fas fa-university"></i>' + esc(affiliation_text(affiliation)) + "</div>")
 
 
-TOPIC_CHIPS = 3       # main topics of an author shown as labels in the header of the publication list (the same number is in web/index.html)
+TOPIC_CHIPS = 3       # topics of an author shown as labels in the header of the publication list (the same number is in web/index.html)
 
 
 def topic_chips_html(topics):
-    """topic_chips_html() of the page: the main topics of an author as labels, each a link to the author list of the
-    topic, with the author's rank on it when among its top authors, else the number of the author's publications
-    on it. topics: records of the action author_topics."""
+    """topic_chips_html() of the page: the topics of an author on which they rank best as labels, each a link to the
+    author list of the topic, with the author's rank on it when among its top authors, else the number of the
+    author's publications on it. topics: records of the action author_topics (kind=topic, order=rank)."""
     chips = [t for t in topics if t["kind"] == "topic"][:TOPIC_CHIPS]
     out = []
     for t in chips:
         note = (f'#{t["rank"]}<span class="chip_long"> of {count(t["n_authors"])} authors</span>' if t.get("rank")
                 else f'{count(t["n"])}<span class="chip_long"> publication{"" if t["n"] == 1 else "s"}</span>')
-        title = (f'#{t["rank"]} of {count(t["n_authors"])} authors by publications on this topic' if t.get("rank") else f'{count(t["n"])} publications on this topic') + ": show its top authors"
+        title = (f'#{t["rank"]} of {count(t["n_authors"])} authors by {"adjusted citations" if t.get("rank_by") == "adjusted" else "publications"} on this topic' if t.get("rank") else f'{count(t["n"])} publications on this topic') + ": show its top authors"
         out.append(f'<a href="{esc(topic_path(t["name"]))}" class="topic_chip{" topic_chip_top" if t.get("rank") else ""}" data-topic="{esc(t["name"])}" title="{esc(title)}">'
                    f'<i class="fas fa-tags"></i>{esc(t["name"])}<span class="chip_note">{note}</span></a>')
     return "".join(out)
@@ -207,6 +207,12 @@ def publication_link(record):
     return f"<a href='{esc(url)}' target='_{work or 'blank'}' rel='noopener'>{title}</a>"
 
 
+def cited_html(record):
+    """cited_note() of the page: the citations of a publication, after its title (nothing for one that is not cited)."""
+    n = record.get("cited")
+    return f' <span class="pub_cited">{count(n)} citation{"s" if n != 1 else ""}</span>' if n else ""
+
+
 def topic_kind_label(term):
     """topic_kind_label() of the page."""
     if term["kind"] == "topic":
@@ -224,13 +230,56 @@ def heading(tag, name, what):
             f'<span class="gt_what">{esc(what)}</span></{tag}>')
 
 
+# the (i) next to "Adjusted citations": the start page opens at the question on how the authors of a topic are ranked
+TOPICS_INFO = '<a class="topics_info" href="/#ranking" title="How adjusted citations are calculated" aria-label="How adjusted citations are calculated"><i class="fas fa-info-circle"></i></a>'
+ADJUSTED_TITLE = "Citations of the publications of the last 15 years, adjusted for the number of authors: a publication of up to 10 authors counts with all its citations, one of 20 authors with half of them, one of 100 with a tenth"
+
+
+def two_names(long, short):
+    """A column title with a short form for phones (th_names() of the page)."""
+    return f'<span class="th_long">{long}</span><span class="th_short">{short}</span>'
+
+
 def topic_slots(term, data, year=None):
-    """The page of a topic: term is its record, data the answer of the action topic_authors ({"n_total", "authors"}).
+    """The page of a topic: term is its record, data the answer of the action topic_authors ({"n_total", "sort", "authors"}).
     Mirrors render_topic_authors() of the page; year is the current year (an older newest year is shown paler)."""
     authors = data["authors"]
-    summary = (count(term["n_pubs"]) + " publications, " + count(term["n_authors"]) + " authors with an ORCID iD"
-               + ("; showing the top " + str(len(authors)) if len(authors) < data["n_total"] else ""))
-    if authors:
+    sort = data.get("sort")                   # the order: "adjusted" (citations), "citations", "publications"; None without citation data
+    summary = count(term["n_pubs"]) + " publications, " + count(term["n_authors"]) + " authors with an ORCID iD"
+    showing = lambda text: f'<span class="topics_showing"><span class="wide_only">; </span>showing {text}</span>'
+    since = f' since {data["window"][0]}' if data.get("window") else ""      # the adjusted citations count the publications of these years
+    if sort in ("adjusted", "citations"):
+        summary += showing(f'the top {len(authors)} by {"adjusted " if sort == "adjusted" else ""}citations'
+                           f'<span class="wide_only"> (authors with at least {data["min_publications"]} publications{since if sort == "adjusted" else ""})</span>')
+    elif sort and authors:
+        summary += showing(("the top " if len(authors) < data["n_total"] else "all ") + f"{len(authors)} by publications")
+    elif len(authors) < data["n_total"]:
+        summary += showing(f"the top {len(authors)}")
+    if data.get("fallback") and authors:
+        summary += (f'<span class="topics_note">The list by {"adjusted " if data["fallback"] != "citations" else ""}citations needs {data["min_publications"]} publications on the topic'
+                    f'{since if data["fallback"] != "citations" else ""}: no author has them.</span>')
+    if authors and sort:
+        # the same table in every order: the title of the column of the order is marked, and so are its numbers
+        most = max(1, max(a["adjusted"] for a in authors))
+        key = {"adjusted": "", "citations": "", "publications": "", sort: " topics_key"}
+        mark = {"adjusted": "", "citations": "", "publications": "", sort: " topics_sorted"}
+        rows = ['<table class="topics_ranked"><tr><th class="num">#</th><th>Author</th><th class="topics_orcid">ORCID iD</th>'
+                f'<th class="num topics_sortable{mark["adjusted"]}" data-sort="" title="{ADJUSTED_TITLE}. Click to rank by them.">' + two_names("Adjusted citations", "ACIT") + TOPICS_INFO + '</th>'
+                f'<th class="num topics_sortable{mark["citations"]}" data-sort="citations" title="All citations of the publications on the topic, of all years and not adjusted. Click to rank by them.">' + two_names("Citations", "CIT") + '</th>'
+                f'<th class="num topics_sortable{mark["publications"]}" data-sort="publications" title="Publications on the topic. Click to rank by them.">' + two_names("Publications", "PUB") + '</th>'
+                '<th class="num topics_wide">Latest</th></tr>']
+        for i, a in enumerate(authors, 1):
+            name = a["name"] or a["orcid"]
+            old = " old" if a.get("year") and year and a["year"] < year - 5 else ""
+            rows.append(f'<tr class="topics_row" data-query="{esc(name + " " + a["orcid"])}"><td class="topics_rank">{i}</td>'
+                        f'<td class="topics_author_cell"><a href="{esc(author_path(name, a["orcid"]))}" class="topics_author">{esc(name)}</a></td>'
+                        f'<td class="topics_orcid"><a href="https://orcid.org/{esc(a["orcid"])}" target="_blank" rel="noopener" title="ORCID record">{esc(a["orcid"])}</a></td>'
+                        f'<td class="num topics_pubs{key["adjusted"]}"><span class="topics_bar"><span style="width: {max(2, round(100 * a["adjusted"] / most))}%"></span></span>'
+                        f'<span class="topics_n">{count(a["adjusted"])}</span></td>'
+                        f'<td class="num topics_plain{key["citations"]}">{count(a["cited"])}</td><td class="num topics_plain{key["publications"]}">{count(a["n"])}</td>'
+                        f'<td class="num topics_year topics_wide{old}">{esc(a["year"]) if a.get("year") else ""}</td></tr>')
+        results = "".join(rows) + "</table>"
+    elif authors:                             # no citation data: publications only
         most = max(1, max(a["n"] for a in authors))
         rows = ['<table><tr><th class="num">#</th><th>Author</th><th class="topics_orcid">ORCID iD</th><th class="num">Publications</th><th class="num">Latest</th></tr>']
         for i, a in enumerate(authors, 1):
@@ -239,14 +288,14 @@ def topic_slots(term, data, year=None):
             rows.append(f'<tr class="topics_row" data-query="{esc(name + " " + a["orcid"])}"><td class="topics_rank">{i}</td>'
                         f'<td class="topics_author_cell"><a href="{esc(author_path(name, a["orcid"]))}" class="topics_author">{esc(name)}</a></td>'
                         f'<td class="topics_orcid"><a href="https://orcid.org/{esc(a["orcid"])}" target="_blank" rel="noopener" title="ORCID record">{esc(a["orcid"])}</a></td>'
-                        f'<td class="num topics_pubs"><span class="topics_bar"><span style="width: {max(2, round(100 * a["n"] / most))}%"></span></span>'
+                        f'<td class="num topics_pubs topics_key"><span class="topics_bar"><span style="width: {max(2, round(100 * a["n"] / most))}%"></span></span>'
                         f'<span class="topics_n">{count(a["n"])}</span></td>'
                         f'<td class="num topics_year{old}">{esc(a["year"]) if a.get("year") else ""}</td></tr>')
         results = "".join(rows) + "</table>"
     else:
         results = '<div class="topics_hint">No authors found.</div>'
     return {
-        "title": heading("h1", term["name"], "top authors"),
+        "title": heading("h1", term["name"], "top authors by " + sort if sort in ("citations", "publications") else "top authors"),
         "h1_start": '<div class="ab_h1">Scientific co-authorship networks, explored interactively</div>',
         "splash_open": '<div id="div_splash" class="splash_div hidden">',
         "start_text": "",
@@ -262,17 +311,17 @@ def author_slots(author):
     """The page of an author. author: {"orcid", "name", "affiliation": (name, country code, year) or None,
     "n_shown": publications listed, "publications": [records of Graph.records()], "coauthors": [{"orcid", "name",
     "n": shared publications, "weight", "affiliation"}] by weight, "n_coauthors": all co-authors, "topics": [the records of the action
-    author_topics], "n_topics"}. Mirrors the headers of the panels, the publication list (fetch_publications()),
+    author_topics], "n_topics", "chips": [the records of the topic labels: author_topics with kind=topic, order=rank]}. Mirrors the headers of the panels, the publication list (fetch_publications()),
     load_author_topics() and render_coauthors() of the page."""
     name, orcid = author["name"], author["orcid"]
     who = f"<b>{esc(name)}</b> " + orcid_link(orcid)
 
     affiliation = affiliation_html(author["affiliation"])
-    chips = topic_chips_html(author["topics"])
+    chips = topic_chips_html(author.get("chips") or [])
     chips = f'<div class="pub_chips" data-orcid="{esc(orcid)}">{chips}</div>' if chips else ""
     publications = (f"Publications: {who} ({author['n_shown']})" + (affiliation + chips + "<br>" if affiliation or chips else "<br><br>")
                     + "<table border=10>"
-                    + "".join(f"<tr><td>{esc(r.get('pub_year') or '')}&nbsp;&nbsp;</td><td>{publication_link(r)}</td></tr>" for r in author["publications"])
+                    + "".join(f"<tr><td>{esc(r.get('pub_year') or '')}&nbsp;&nbsp;</td><td>{publication_link(r)}{cited_html(r)}</td></tr>" for r in author["publications"])
                     + "</table>")
 
     topics = author["topics"]

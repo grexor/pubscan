@@ -217,12 +217,13 @@ class Topics:
             hi = min(hi, lo + limit)
         return self._ids(self.term_authors[lo:hi]), self._term_counts(lo, hi), self._years(self.term_years[lo:hi])
 
-    def top_authors(self, t, n, year_from=None, hidden=(), leave_out=None):
+    def top_authors(self, t, n, year_from=None, hidden=(), leave_out=None, places_out=None):
         """(number of authors, ids, counts, newest years of the first n of them) of term t, strongest first, as lists;
         year_from keeps the authors with a publication from that year on, hidden (author ids) are left out, and so are
         the authors for whom leave_out(id) is true: the next ones of the list take their places. leave_out is asked for
         the authors read only, so the number of authors is without them only when the whole list has been read. Only
-        the years are read for the whole term, and only with a year_from: the rest is read for the n authors."""
+        the years are read for the whole term, and only with a year_from: the rest is read for the n authors.
+        places_out: a list that receives the places (0 = first) of the authors on the whole list of the term."""
         lo, hi = int(self.term_off[t]), int(self.term_off[t + 1])
         keep = self._from_year(self.term_years[lo:hi], year_from) if year_from is not None else None
         kept = None if keep is None else np.flatnonzero(keep)
@@ -245,8 +246,8 @@ class Topics:
                 ids, counts, years = self._ids(self.term_authors[at]), self._term_counts_at(at), self._years(self.term_years[at])
             if drop:
                 shown = ~np.isin(places, drop)
-                ids, counts, years = ids[shown], counts[shown], years[shown]
-            for row in zip(ids.tolist(), counts.tolist(), years.tolist()):
+                ids, counts, years, places = ids[shown], counts[shown], years[shown], places[shown]
+            for row in zip(ids.tolist(), counts.tolist(), years.tolist(), places.tolist()):
                 if len(out) == n:
                     break
                 if leave_out is not None and leave_out(row[0]):
@@ -255,6 +256,8 @@ class Topics:
                     out.append(row)
             start = end
         total = length - len(drop) - (left_out if len(out) < n else 0)
+        if places_out is not None:
+            places_out.extend(r[3] for r in out)
         return total, [r[0] for r in out], [r[1] for r in out], [r[2] for r in out]
 
     def _place(self, t, a, lo, hi):

@@ -52,6 +52,7 @@ The server reads three things from `db/`, all built by `openalex/update.sh` (int
 |---|---|---|---|
 | `db/graph/` | 12.4 GB | authors, who wrote what, years, ids and the compressed titles (memory-mapped arrays) | `openalex/db_graph.py`; the main affiliation of every author (four small files, 62 MB) is added by `openalex/db_affiliations.py` |
 | `db/topics/` | 11.3 GB | publications per author and topic, in both directions (memory-mapped arrays, packed to 5 bytes a pair); the direction "authors of a topic" does not count preprints | `openalex/db_topics.py` (packs with `openalex/db_topics_pack.py` as its last step) |
+| `db/citations/` | 12.7 GB | citations of every publication (one byte each, 140 MB read into memory), citations and adjusted citations (those of the publications of the last 15 years, see `meta.json`: `window_from`, `newest_year`) of every author on every topic (two files of 6.3 GB, memory-mapped, read only at the places of the listed authors), and the two lists of the most cited authors of a topic, by adjusted citations and by citations (0.8 GB, memory-mapped); optional: without it the site shows no citations | `openalex/4_citations.py`, `openalex/citations_check.py`, `openalex/db_citations.py`, `openalex/db_citations_pack.py` |
 | `db/names.db` | 1.8 GB | SQLite FTS5 index of the author names for the search box | `openalex/db_names.py` |
 
 There is no database of publications any more: networks and publication lists come from the arrays in `db/graph/`.
@@ -120,6 +121,11 @@ touch pubscan/index.py                                      # the daemon restart
 cat db/*.db db/graph/*.npy db/topics/*.npy > /dev/null      # read them into the page cache (hard disks: cold reads are slow)
 # after checking the site: rm -r db/previous
 ```
+
+`db/citations/` is built for one graph and one topic table (number of publications, build time of the topic table,
+number of pairs). With other data next to it the server leaves it out and writes "pubscan: no citations: ..." to the
+error log: pages and lists then come without citations until the folder built for the new data is in place
+(`mv db/citations db/previous/citations && mv db/citations.new db/citations`, then `touch pubscan/index.py`).
 
 Keep the previous build in a subfolder such as `db/previous/` until the new one is checked: the warm-up at container
 start reads `db/*.db`, `db/graph/*.npy` and `db/topics/*.npy`, so old files left directly in `db/` would be read into

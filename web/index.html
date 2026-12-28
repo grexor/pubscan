@@ -121,10 +121,13 @@
         table { font-size: initial; font-weight: initial; font-style: initial; font-variant: initial; line-height: initial; white-space: initial; text-align: initial; }
         html.start_page #div_search_bar { display: none; }
         /* header: what the page shows (author of the network, topic of the list) */
-        .graph_title { flex-grow: 1; min-width: 0; margin: 0; padding: 2px 20px 0 20px; text-align: center; font-size: 13px; line-height: 20px; font-weight: normal; color: #d6e4fb;
+        .graph_title { flex-grow: 1; min-width: 0; margin: 0; padding: 2px 20px 0 20px; text-align: center; font-size: 16px; line-height: 20px; font-weight: normal; color: #d6e4fb;
             white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .header_tagline { text-align: left; padding: 2px; flex-shrink: 0; min-width: 0; }
-        #div_top:has(.graph_title:not(:empty)) .header_tagline { flex-shrink: 100; }    /* with a page title in the header, the tagline gives way first */
+        /* the tagline is smaller than the title of the page next to it (phones: as before, the short tagline has its own size) */
+        .header_tagline a { font-size: 13px; }
+        html.phone .header_tagline a { font-size: 15px; }
+        #div_top:has(.graph_title:not(:empty)) .header_tagline { flex-shrink: 1000000; }    /* with a page title in the header, the tagline gives way first: the title is cut only when the tagline has no room left */
         #toptop_right_menu { margin-left: auto; }     /* at the right edge, also when nothing between it and the tagline grows */
         /* right side of the header: Leave a comment, Like, Feedback, Share Network at equal distances */
         .header_actions { display: flex; align-items: center; justify-content: flex-end; gap: 22px; height: 28px; box-sizing: border-box; padding-left: 3px;
@@ -198,7 +201,7 @@
             
             <div class="header_tagline">
                 <!-- a link to the start page on every page: the pages of authors and topics name it with these words -->
-                <a href="https://pubscan.org/" title="pubScan: start page" style="display: block; text-decoration: none; color: aliceblue; font-size: 15px; padding-left: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                <a href="https://pubscan.org/" title="pubScan: start page" style="display: block; text-decoration: none; color: aliceblue; padding-left: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
                     <span class="tagline_long">Scientific discovery through co-authorship networks and research topics</span><span class="tagline_short">Scientific discovery:<br>networks and topics</span>
                 </a>
             </div>

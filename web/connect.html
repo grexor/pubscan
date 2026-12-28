@@ -98,6 +98,8 @@ a:hover { color: #0041a8; }
 .links { color: rgb(232, 232, 232); }
 .links:hover, .links:hover i { color: #ffffff; }
         .header_tagline { text-align: left; padding: 2px; flex-shrink: 0; min-width: 0; }
+        .header_tagline a { font-size: 13px; }           /* as on the other pages */
+        html.phone .header_tagline a { font-size: 15px; }
         #toptop_right_menu { margin-left: auto; }     /* at the right edge, also when nothing between it and the tagline grows */
         /* right side of the header: Leave a comment, Like, Feedback, Share Network at equal distances */
         .header_actions { display: flex; align-items: center; justify-content: flex-end; gap: 22px; height: 28px; box-sizing: border-box; padding-left: 3px;
@@ -243,7 +245,7 @@ footer .small { font-size: 12.5px; line-height: 1.45; color: #99a2ad; }
             
             <div class="header_tagline">
                 <!-- a link to the start page on every page: the pages of authors and topics name it with these words -->
-                <a href="https://pubscan.org/" title="pubScan: start page" style="display: block; text-decoration: none; color: aliceblue; font-size: 15px; padding-left: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                <a href="https://pubscan.org/" title="pubScan: start page" style="display: block; text-decoration: none; color: aliceblue; padding-left: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
                     <span class="tagline_long">Scientific discovery through co-authorship networks and research topics</span><span class="tagline_short">Scientific discovery:<br>networks and topics</span>
                 </a>
             </div>

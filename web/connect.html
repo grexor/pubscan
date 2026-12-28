@@ -331,18 +331,25 @@ footer .small { font-size: 12.5px; line-height: 1.45; color: #99a2ad; }
 const $ = id => document.getElementById(id);
 const page_title = document.title;
 const chosen = { a: null, b: null };
+let searching = "";     // the two researchers a search is running for (the address part "?a=...&b=..."), "" when none is
+let shown = "";         // the two researchers whose result is on the page
 function el(tag, cls, ...kids) { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; }
 function choose(key, person) {
     chosen[key] = person;
     if (person) $(key).value = person.name;
-    $("go").disabled = !(chosen.a && chosen.b);
+    set_go();
 }
+// the button waits while a search runs: the choice of the second name starts the search. Three searches in four came
+// twice (27 December 2026), nearly all from phones: the field kept the keyboard open, the keyboard covered the result,
+// and the visitor pressed the button a second or two later. So the field is left when the search starts (pick), and
+// a result that is on the page is not asked for again (find)
+function set_go() { $("go").disabled = !!searching || !(chosen.a && chosen.b); }
 function suggestions(key) {
     const input = $(key), list = el("ul", "list");
     let items = [], on = -1, timer = 0, asked = 0;
     list.hidden = true; input.after(list);
     const close = () => { list.hidden = true; on = -1; };
-    const pick = i => { asked++; clearTimeout(timer); choose(key, items[i]); close(); if (key === "a" && !chosen.b) $("b").focus(); else if (chosen.a && chosen.b) find(true); };
+    const pick = i => { asked++; clearTimeout(timer); choose(key, items[i]); close(); if (key === "a" && !chosen.b) $("b").focus(); else if (chosen.a && chosen.b) { input.blur(); find(true); } };
     const mark = () => [...list.children].forEach((li, i) => { li.classList.toggle("on", i === on); if (i === on) li.scrollIntoView({ block: "nearest" }); });
     input.addEventListener("input", () => {
         choose(key, null); clearTimeout(timer);
@@ -392,8 +399,10 @@ function step_row(link) {
 let run = 0;
 async function find(push) {
     if (!chosen.a || !chosen.b) return;
-    const mine = ++run, out = $("result");
     const address = "?a=" + chosen.a.orcid + "&b=" + chosen.b.orcid;
+    if (searching === address || shown === address) return;      // this search is running already, or its result is on the page
+    const mine = ++run, out = $("result");
+    searching = address; shown = ""; set_go();
     if (push && location.search !== address) history.pushState(null, "", address);
     out.replaceChildren(el("p", "note", "Searching…"));
     let d, status;
@@ -405,7 +414,8 @@ async function find(push) {
         try { const r = await fetch(url); status = r.status; d = await r.json(); } catch (e) { status = 0; }
         if (status !== 503) break;
     }
-    if (mine !== run) return;
+    if (mine !== run) return;       // a newer search took over and frees the button itself
+    searching = ""; set_go();
     if (status !== 200) {
         const why = status === 503 ? "The server is busy, please try again in a few seconds." : status === 404 ? "pubScan has no publications for one of the two." : "This did not work, please try again.";
         return out.replaceChildren(el("p", "error", why));
@@ -414,6 +424,7 @@ async function find(push) {
     document.title = d.a.name + " and " + d.b.name + ": degrees of separation – pubScan";
     const an = d.a.name, bn = d.b.name, big = el("p", "big");
     out.replaceChildren(big);
+    shown = address;
     if (d.steps === null) { big.append("No chain of co-authors connects " + an + " and " + bn + "."); return; }
     if (d.steps === 0) { big.append("This is the same researcher twice."); return; }
     if (d.steps === 1) big.append(an + " and " + bn + " are ", el("b", "", "co-authors"));
@@ -430,7 +441,7 @@ async function find(push) {
 function from_address() {
     const q = new URLSearchParams(location.search), ok = /^\d{4}-\d{4}-\d{4}-\d{3}[\dXx]$/;
     for (const key of ["a", "b"]) { const v = q.get(key) || ""; if (ok.test(v)) choose(key, { name: v, orcid: v }); else { choose(key, null); $(key).value = ""; } }
-    if (chosen.a && chosen.b) find(false); else { run++; $("result").replaceChildren(); document.title = page_title; }
+    if (chosen.a && chosen.b) find(false); else { run++; searching = ""; shown = ""; set_go(); $("result").replaceChildren(); document.title = page_title; }
 }
 suggestions("a"); suggestions("b");
 $("form").addEventListener("submit", e => { e.preventDefault(); find(true); });

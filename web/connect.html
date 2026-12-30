@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex, nofollow">
+<!-- the page itself may be listed by search engines; an address that names researchers (?a=, ?b=) is answered by the
+     server with "noindex, nofollow" in this place (pubscan/index.py, action connect_page) -->
+<meta name="robots" content="index, follow">
 <title>Degrees of separation between researchers – pubScan</title>
 <meta name="description" content="How many degrees of separation lie between two researchers? pubScan finds the shortest chain of co-authors between any two of 10.3 million researchers, with the publications behind every step.">
 <meta name="keywords" content="degrees of separation, degrees of separation between researchers, co-authorship distance, collaboration distance, shortest path between authors, co-author chain, Erdos number, co-authorship network, scientific collaboration, pubScan">
@@ -447,8 +449,16 @@ async function find(push) {
 }
 function from_address() {
     const q = new URLSearchParams(location.search), ok = /^\d{4}-\d{4}-\d{4}-\d{3}[\dXx]$/;
-    for (const key of ["a", "b"]) { const v = q.get(key) || ""; if (ok.test(v)) choose(key, { name: v, orcid: v }); else { choose(key, null); $(key).value = ""; } }
+    // the name of a researcher the address names is written into the field by the server (data-orcid, data-name), so
+    // that the field shows the name and not the ORCID iD before a search has answered
+    for (const key of ["a", "b"]) {
+        const v = q.get(key) || "", given = $(key).dataset;
+        if (ok.test(v)) choose(key, { name: given.orcid === v.toUpperCase() && given.name ? given.name : v, orcid: v }); else { choose(key, null); $(key).value = ""; }
+    }
     if (chosen.a && chosen.b) find(false); else { run++; searching = ""; shown = ""; set_go(); $("result").replaceChildren(); document.title = page_title; }
+    // one researcher is given (the link under an author's publications): the other field waits for typing; not on a
+    // phone, where that would open the keyboard over the page
+    if (!(chosen.a && chosen.b) && (chosen.a || chosen.b) && !document.documentElement.classList.contains("phone")) $(chosen.a ? "b" : "a").focus();
 }
 suggestions("a"); suggestions("b");
 $("form").addEventListener("submit", e => { e.preventDefault(); find(true); });

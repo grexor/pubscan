@@ -97,7 +97,7 @@ START_FROM = ("direct", "site", "author", "topic", "start", "back", "reload")   
 START_PARTS = ("topics", "about", "list", "comments")   # the part of the start page that was asked for (start_view, part=)
 TOPIC_SOURCES = ("chip", "panel", "browse", "search")   # where on the page a topic list was opened from (topic_authors, from=; for the search log)
 TOPIC_ORDERS = ("citations", "publications")   # the orders of a topic list (action topic_authors, sort=) next to the default, by adjusted citations
-USE_EVENTS = ("node", "edge", "open", "double", "similar", "coauthor", "paper", "pub", "list", "share", "sort")   # what a visitor did on the page of a network (action use, what=; for the search log)
+USE_EVENTS = ("node", "edge", "open", "double", "similar", "coauthor", "paper", "pub", "list", "share", "sort", "connect")   # what a visitor did on the page of a network (action use, what=; for the search log)
 MAX_LIST_NODES = 200             # authors of the network on screen a publication list is compared with (get_author_publications, nodes=)
 SIMILAR_TOPICS = 8               # similar researchers (similar_authors): the main topics of the author that are compared ...
 SIMILAR_PER_TOPIC = 20000        # ... the authors read for each of them at most (those with about as many publications on it) ...
@@ -979,7 +979,8 @@ class TableClass():
         network), open (the button "Open the network of ..." of a selected co-author), double (a double click on a
         co-author, which opens the network too), similar (a click on a similar researcher), coauthor (a click in the
         list of co-authors), paper (desktop: a publication marked, its authors stand out in the network), pub (a
-        publication opened), list (phone: the list of publications opened), share.
+        publication opened), list (phone: the list of publications opened), share, connect (the link to the Connect
+        page under an author's publications).
         Counted per day they show which parts of the page are used."""
         what = self.pars.get("what", "")
         self.logme("pubscan use: " + (what if what in USE_EVENTS else "other"))
@@ -1721,51 +1722,74 @@ class TableClass():
         return [self.return_string(json.dumps(result) + "\n")]
 
     def connect_page(self):
-        """The Connect page (web/connect.html) for an address that names two researchers, /connect?a=<ORCID>&b=<ORCID>:
-        the link of a result, which people share. The file is sent as it is, but its title, description and Open Graph
-        tags name the two and, when it is known, the number of steps between them, so that the preview LinkedIn and
-        others show for the link says what it leads to. The number is known when somebody has searched the pair since
-        the last restart (the path action notes it); it is worked out here only for the programs that fetch link
-        previews, and only while a search slot is free: a visitor does not wait for it, the script of the page searches
-        anyway. Anything that is not two researchers of pubScan gets the file unchanged."""
+        """The Connect page (web/connect.html) for an address that names researchers, /connect?a=<ORCID>&b=<ORCID> (the
+        link of a result, which people share) or with one of the two (the link under an author's publications). The
+        file is sent as it is, with these differences:
+        - search engines are told not to list the address (the plain /connect may be listed; there are more pairs
+          than anybody could read);
+        - the fields carry the names of the researchers named (data-orcid, data-name), which the script of the page
+          shows before a search has answered;
+        - title, description and Open Graph tags name the researchers and, for two, the number of steps between them
+          when it is known, so that the preview LinkedIn and others show for the link says what it leads to. The number
+          is known when somebody has searched the pair since the last restart (the path action notes it); it is worked
+          out here only for the programs that fetch link previews, and only while a search slot is free: a visitor
+          does not wait for it, the script of the page searches anyway.
+        An ORCID iD that names nobody in pubScan counts as not given."""
         text = connect_template()
-        try:
-            if degrees_module is None or GRAPH is None:
-                raise NotFound("")
+        esc = pages_module.esc
+
+        def put(pattern, value):
+            nonlocal text
+            text = re.sub(pattern, lambda m: m.group(1) + esc(value) + m.group(2), text, count=1)
+
+        put(r'(<meta name="robots" content=")[^"]*(">)', "noindex, nofollow")
+        found = {}
+        if degrees_module is not None and GRAPH is not None:
             GRAPH.refresh_exclusions()
-            ids = [GRAPH.lookup(self.parse_orcid(key)) for key in ("a", "b")]
-            if None in ids or ids[0] == ids[1] or any(aid in GRAPH.hidden for aid in ids):
-                raise NotFound("")
-        except (BadRequest, NotFound):
+            for key in ("a", "b"):
+                try:
+                    aid = GRAPH.lookup(self.parse_orcid(key))
+                except BadRequest:
+                    continue
+                if aid is not None and aid not in GRAPH.hidden and aid not in found.values():
+                    found[key] = aid
+        if not found:
             return [self.return_string(text)]
-        known, steps = known_steps(*ids)
-        if not known and PREVIEW_FETCHER.search(self.environ.get("HTTP_USER_AGENT", "")) and path_limiter.acquire(self.ip):
-            try:
-                found = degrees_module.shortest(GRAPH, ids[0], ids[1], degrees_module.MAX_PAPER_AUTHORS) or degrees_module.shortest(GRAPH, ids[0], ids[1], None)
-                known, steps = True, len(found) - 1 if found else None
-                note_steps(ids[0], ids[1], steps)
-            finally:
-                path_limiter.release(self.ip)
-        names = [GRAPH.name(aid) or GRAPH.orcid(aid) for aid in ids]
-        pair = f"{names[0]} and {names[1]}"
-        if not known:
-            title, lead = f"{pair}: degrees of separation", f"How many degrees of separation lie between {pair}?"
-        elif steps is None:
-            title, lead = f"{pair}: no chain of co-authors found", f"No chain of co-authors connects {pair} in pubScan."
-        elif steps == 1:
-            title, lead = f"{pair}: 1 degree of separation", f"{pair} are co-authors: 1 degree of separation."
+        names = {key: GRAPH.name(aid) or GRAPH.orcid(aid) for key, aid in found.items()}
+        for key, aid in found.items():
+            text = re.sub(r'(<input id="' + key + r'")', lambda m: m.group(1) + ' data-orcid="' + esc(GRAPH.orcid(aid)) + '" data-name="' + esc(names[key]) + '"', text, count=1)
+        if len(found) == 1:
+            (key, aid), = found.items()
+            title = f"{names[key]}: degrees of separation from another researcher"
+            lead = f"How many steps of co-authorship lie between {names[key]} and another researcher? Pick the second one:"
+            address = f"{SITE_URL}/connect?{key}={GRAPH.orcid(aid)}"
         else:
-            title, lead = f"{pair}: {steps} degrees of separation", f"{pair} are {steps} co-authorship steps apart."
+            ids = [found["a"], found["b"]]
+            known, steps = known_steps(*ids)
+            if not known and PREVIEW_FETCHER.search(self.environ.get("HTTP_USER_AGENT", "")) and path_limiter.acquire(self.ip):
+                try:
+                    chain = degrees_module.shortest(GRAPH, ids[0], ids[1], degrees_module.MAX_PAPER_AUTHORS) or degrees_module.shortest(GRAPH, ids[0], ids[1], None)
+                    known, steps = True, len(chain) - 1 if chain else None
+                    note_steps(ids[0], ids[1], steps)
+                finally:
+                    path_limiter.release(self.ip)
+            pair = f"{names['a']} and {names['b']}"
+            if not known:
+                title, lead = f"{pair}: degrees of separation", f"How many degrees of separation lie between {pair}?"
+            elif steps is None:
+                title, lead = f"{pair}: no chain of co-authors found", f"No chain of co-authors connects {pair} in pubScan."
+            elif steps == 1:
+                title, lead = f"{pair}: 1 degree of separation", f"{pair} are co-authors: 1 degree of separation."
+            else:
+                title, lead = f"{pair}: {steps} degrees of separation", f"{pair} are {steps} co-authorship steps apart."
+            address = f"{SITE_URL}/connect?a={GRAPH.orcid(ids[0])}&b={GRAPH.orcid(ids[1])}"
         title += " – pubScan"
         description = lead + " pubScan shows the shortest chain of co-authors between two researchers, with the publications behind every step."
-        address = f"{SITE_URL}/connect?a={GRAPH.orcid(ids[0])}&b={GRAPH.orcid(ids[1])}"
-        esc = pages_module.esc
-        for pattern, value in ((r"(<title>)[^<]*(</title>)", title),
-                               (r'(<meta name="description" content=")[^"]*(">)', description),
-                               (r'(<meta property="og:title" content=")[^"]*(">)', title),
-                               (r'(<meta property="og:description" content=")[^"]*(">)', description),
-                               (r'(<meta property="og:url" content=")[^"]*(">)', address)):
-            text = re.sub(pattern, lambda m, value=value: m.group(1) + esc(value) + m.group(2), text, count=1)
+        put(r"(<title>)[^<]*(</title>)", title)
+        put(r'(<meta name="description" content=")[^"]*(">)', description)
+        put(r'(<meta property="og:title" content=")[^"]*(">)', title)
+        put(r'(<meta property="og:description" content=")[^"]*(">)', description)
+        put(r'(<meta property="og:url" content=")[^"]*(">)', address)
         return [self.return_string(text)]
 
     def similar_list(self, aid, limit=SIMILAR_AUTHORS):

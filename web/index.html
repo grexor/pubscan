@@ -417,7 +417,10 @@
             const similar = node && node.id ? '<div class="pub_similar" data-orcid="' + esc(node.id) + '">' + (typeof similar_cache[String(node.id).toUpperCase()] === "string" ? similar_cache[String(node.id).toUpperCase()] : "") + '</div>' : "";
             if (node && node.id) load_similar(node.id);
             // the ways on from here: most visitors arrive on the page of one author and have not seen the start page
-            const onward = '<div class="pub_onward"><a href="https://pubscan.org/"><i class="fas fa-search"></i>Search another researcher</a>'
+            // (the Connect page with this researcher filled in: rel nofollow, there are as many such addresses as authors)
+            const connect = node && node.id ? '<a class="pub_connect_link" href="https://pubscan.org/connect?a=' + encodeURIComponent(String(node.id).toUpperCase()) + '" rel="nofollow" title="Degrees of separation: how many steps of co-authorship lie between '
+                + esc(node.label) + ' and another researcher?"><i class="fas fa-route"></i>How far from another researcher?</a>' : "";
+            const onward = '<div class="pub_onward"><a href="https://pubscan.org/"><i class="fas fa-search"></i>Search another researcher</a>' + connect
                 + '<a href="https://pubscan.org/#topics"><i class="fas fa-tags"></i>Browse topics</a>'
                 + '<a href="https://pubscan.org/#about"><i class="fas fa-info-circle"></i>About pubScan</a></div>';
             return affiliation + open + chips + report + similar + onward + "<br>";
@@ -425,7 +428,8 @@
 
         // ---- what a visitor does on the page of a network is noted in the server's log ("pubscan use: node"): node,
         // edge, open (the button of a selected co-author), double (double click on a co-author), similar, coauthor
-        // (the list of co-authors), pub (a publication), list (phone: the publication list), share. Nothing else is sent.
+        // (the list of co-authors), pub (a publication), list (phone: the publication list), share, connect (the link
+        // to the Connect page under an author's publications). Nothing else is sent.
         function note_use(what) {
             fetch("/gw/index.py?action=use&what=" + what, {keepalive: true}).catch(() => {});
         }
@@ -467,6 +471,7 @@
         }
         document.addEventListener("click", function (e) {
             if (!(e.target instanceof Element)) return;
+            if (e.target.closest("a.pub_connect_link")) { note_use("connect"); return; }     // the link leads to the Connect page
             const more = e.target.closest("a.similar_more");
             if (more) { e.preventDefault(); more.parentNode.classList.add("similar_all"); return; }
             const link = e.target.closest("a.pub_open_link, a.similar_link");

@@ -423,7 +423,8 @@ async function find(push) {
         return out.replaceChildren(el("p", "error", why));
     }
     choose("a", { name: d.a.name || d.a.orcid, orcid: d.a.orcid }); choose("b", { name: d.b.name || d.b.orcid, orcid: d.b.orcid });
-    document.title = d.a.name + " and " + d.b.name + ": degrees of separation – pubScan";
+    // the title names the result, as the server does in the head of a shared link (action connect_page)
+    document.title = d.a.name + " and " + d.b.name + ": " + (d.steps == null ? "no chain of co-authors found" : d.steps + (d.steps === 1 ? " degree" : " degrees") + " of separation") + " – pubScan";
     const an = d.a.name, bn = d.b.name, big = el("p", "big");
     out.replaceChildren(big);
     shown = address;

@@ -444,6 +444,30 @@ class ConcurrencyLimiter:
                 self.per_ip[ip] = left
 
 network_limiter = ConcurrencyLimiter(MAX_CONCURRENT_NETWORKS, MAX_CONCURRENT_PER_IP)
+# the header that tells a browser to use https for this site from now on (see TableClass.start)
+HSTS = ("Strict-Transport-Security", "max-age=31536000")
+# programs that fetch a page to show a preview of a shared link: for them the head of a shared Connect result
+# names the number of steps even when nobody has searched the pair since the restart (action connect_page)
+PREVIEW_FETCHER = re.compile(r"LinkedInBot|facebookexternalhit|Facebot|Twitterbot|Slackbot|WhatsApp|TelegramBot|Discordbot|Mastodon|Bluesky|redditbot|Embedly|Iframely|SkypeUriPreview", re.I)
+STEPS_KEPT = 86400             # seconds a noted number of steps is used for the head of the Connect page
+connect_steps = {}             # (smaller author id, larger author id): (steps or None, time of the search)
+
+
+def note_steps(a, b, steps):
+    """Note the number of co-authorship steps a search found between two authors (None: no chain)."""
+    if len(connect_steps) > 20000:
+        connect_steps.clear()
+    connect_steps[(min(a, b), max(a, b))] = (steps, time.monotonic())
+
+
+def known_steps(a, b):
+    """(True, steps or None) when a search of the last day found the steps between the two authors, else (False, None)."""
+    noted = connect_steps.get((min(a, b), max(a, b)))
+    if noted is None or time.monotonic() - noted[1] > STEPS_KEPT:
+        return False, None
+    return True, noted[0]
+
+
 path_limiter = ConcurrencyLimiter(3, 2)      # searches for the path between two researchers (action path): each may take 200 MB for a moment
 
 class Likes():
@@ -663,6 +687,7 @@ class TableClass():
         "donate_click": ("donate_click", True),
         "start_view": ("start_view", True),
         "page": ("page", "html"),
+        "connect_page": ("connect_page", "html"),
         "card": ("card", "png"),
     }
 
@@ -813,11 +838,16 @@ class TableClass():
 
     def __init__(self, environ, start_response):
         self.environ = environ
-        self.start = start_response
+        self.start_response = start_response
         self.ip = client_ip(environ)
         self.pars = self.parse_fields(environ)
         self.status = "200 OK"      # a handler may set another status for its answer (page: 404 for an address that names nobody) ...
         self.status_headers = []    # ... and headers that go with that status
+
+    def start(self, status, headers):
+        """Starts the answer. Every answer tells the browser to use https for this site from now on (HSTS, for a year;
+        not for subdomains): the site is reached through the https proxy only, and plain http is redirected there."""
+        return self.start_response(status, list(headers) + [HSTS])
 
     def parse_fields(self, environ):
         """Parameters come from the query string only; request bodies are never read.
@@ -860,7 +890,7 @@ class TableClass():
             headers.append(('Cache-Control', 'no-store'))
 
         known = recent_addresses.is_known(self.ip)
-        if action not in ("page", "card") and REFUSE_POSING and self.foreign_call():
+        if action not in ("page", "card", "connect_page") and REFUSE_POSING and self.foreign_call():
             try:
                 self.log_page("(" + re.sub(r"[^a-z_]", "", str(action))[:30] + ")", "foreign-call")
             except Exception:
@@ -869,7 +899,7 @@ class TableClass():
             if method != "HEAD":
                 yield self.return_string("refused")
             return
-        if action != "page":
+        if action not in ("page", "connect_page"):
             recent_addresses.touch(self.ip)
             recent_addresses.admit(self.ip)          # a script or data call: a browser is running the page
         if action == "page":
@@ -1038,7 +1068,7 @@ class TableClass():
     def parse_year(self, key):
         # optional publication year filter (inclusive); only 4-digit values are accepted, anything else = no bound
         val = sanitize_value(self.pars.get(key, "") or "")
-        return int(val) if len(val)==4 and val.isdigit() else None
+        return int(val) if len(val)==4 and val.isascii() and val.isdigit() else None   # isdigit() alone also holds for "²", which int() refuses
 
     def get_author_network(self):
         if GRAPH is not None:
@@ -1580,7 +1610,7 @@ class TableClass():
         if TOPICS is None:
             raise BadRequest("topic search is not available on this server")
         value = self.pars.get("term", "")
-        if not value.isdigit() or not TOPICS.valid_term(int(value)):
+        if not (value.isascii() and value.isdigit()) or not TOPICS.valid_term(int(value)):
             raise BadRequest("term must be a term id from topic_suggest")
         term = int(value)
         year_from = self.parse_year("year_from")
@@ -1642,7 +1672,7 @@ class TableClass():
         if aid is None or aid in GRAPH.hidden:
             return [self.return_string(json.dumps({"author": {"orcid": orcid, "name": ""}, "n_total": 0, "topics": []}) + "\n")]
         limit = self.pars.get("limit", "")
-        limit = min(max(int(limit), 1), MAX_AUTHOR_TOPICS) if limit.isdigit() else MAX_AUTHOR_TOPICS
+        limit = min(max(int(limit), 1), MAX_AUTHOR_TOPICS) if limit.isascii() and limit.isdigit() else MAX_AUTHOR_TOPICS
         n_total, result = self.author_topic_list(aid, kind, year_from, limit, best=self.pars.get("order", "") == "rank")
         return [self.return_string(json.dumps({"author": {"orcid": GRAPH.orcid(aid), "name": GRAPH.name(aid)}, "n_total": n_total, "topics": result}) + "\n")]
 
@@ -1686,8 +1716,57 @@ class TableClass():
             result = degrees_module.answer(GRAPH, *ids)
         finally:
             path_limiter.release(self.ip)
+        note_steps(ids[0], ids[1], result["steps"])
         self.logme(f"pubscan path: {GRAPH.name(ids[0])} {GRAPH.orcid(ids[0])} - {GRAPH.name(ids[1])} {GRAPH.orcid(ids[1])} steps={result['steps']}")
         return [self.return_string(json.dumps(result) + "\n")]
+
+    def connect_page(self):
+        """The Connect page (web/connect.html) for an address that names two researchers, /connect?a=<ORCID>&b=<ORCID>:
+        the link of a result, which people share. The file is sent as it is, but its title, description and Open Graph
+        tags name the two and, when it is known, the number of steps between them, so that the preview LinkedIn and
+        others show for the link says what it leads to. The number is known when somebody has searched the pair since
+        the last restart (the path action notes it); it is worked out here only for the programs that fetch link
+        previews, and only while a search slot is free: a visitor does not wait for it, the script of the page searches
+        anyway. Anything that is not two researchers of pubScan gets the file unchanged."""
+        text = connect_template()
+        try:
+            if degrees_module is None or GRAPH is None:
+                raise NotFound("")
+            GRAPH.refresh_exclusions()
+            ids = [GRAPH.lookup(self.parse_orcid(key)) for key in ("a", "b")]
+            if None in ids or ids[0] == ids[1] or any(aid in GRAPH.hidden for aid in ids):
+                raise NotFound("")
+        except (BadRequest, NotFound):
+            return [self.return_string(text)]
+        known, steps = known_steps(*ids)
+        if not known and PREVIEW_FETCHER.search(self.environ.get("HTTP_USER_AGENT", "")) and path_limiter.acquire(self.ip):
+            try:
+                found = degrees_module.shortest(GRAPH, ids[0], ids[1], degrees_module.MAX_PAPER_AUTHORS) or degrees_module.shortest(GRAPH, ids[0], ids[1], None)
+                known, steps = True, len(found) - 1 if found else None
+                note_steps(ids[0], ids[1], steps)
+            finally:
+                path_limiter.release(self.ip)
+        names = [GRAPH.name(aid) or GRAPH.orcid(aid) for aid in ids]
+        pair = f"{names[0]} and {names[1]}"
+        if not known:
+            title, lead = f"{pair}: degrees of separation", f"How many degrees of separation lie between {pair}?"
+        elif steps is None:
+            title, lead = f"{pair}: no chain of co-authors found", f"No chain of co-authors connects {pair} in pubScan."
+        elif steps == 1:
+            title, lead = f"{pair}: 1 degree of separation", f"{pair} are co-authors: 1 degree of separation."
+        else:
+            title, lead = f"{pair}: {steps} degrees of separation", f"{pair} are {steps} co-authorship steps apart."
+        title += " – pubScan"
+        description = lead + " pubScan shows the shortest chain of co-authors between two researchers, with the publications behind every step."
+        address = f"{SITE_URL}/connect?a={GRAPH.orcid(ids[0])}&b={GRAPH.orcid(ids[1])}"
+        esc = pages_module.esc
+        for pattern, value in ((r"(<title>)[^<]*(</title>)", title),
+                               (r'(<meta name="description" content=")[^"]*(">)', description),
+                               (r'(<meta property="og:title" content=")[^"]*(">)', title),
+                               (r'(<meta property="og:description" content=")[^"]*(">)', description),
+                               (r'(<meta property="og:url" content=")[^"]*(">)', address)):
+            text = re.sub(pattern, lambda m, value=value: m.group(1) + esc(value) + m.group(2), text, count=1)
+        return [self.return_string(text)]
 
     def similar_list(self, aid, limit=SIMILAR_AUTHORS):
         """[(author id, ids of the main shared topics), ...]: the authors whose topic profile is the most similar to
@@ -1777,6 +1856,21 @@ class TableClass():
 SITE_URL = pages_module.SITE_URL
 PAGE_FILE = os.path.join(os.path.dirname(pubscan_folder), "web", "index.html")
 _page_cache = (None, None)     # (modification time and size of the file, its text cut at the slots)
+
+
+CONNECT_FILE = os.path.join(os.path.dirname(pubscan_folder), "web", "connect.html")
+_connect_cache = (None, "")    # (modification time and size of the file, its text)
+
+
+def connect_template():
+    """web/connect.html; read again when the file has changed."""
+    global _connect_cache
+    st = os.stat(CONNECT_FILE)
+    seen = (st.st_mtime_ns, st.st_size)
+    if _connect_cache[0] != seen:
+        with open(CONNECT_FILE, encoding="utf-8") as f:
+            _connect_cache = (seen, f.read())
+    return _connect_cache[1]
 
 
 def page_template():

@@ -123,6 +123,10 @@ a:hover { color: #0041a8; }
         html.phone .share_word { display: none; }     /* the share icon alone: the room goes to the title */
         html.phone #btn_share i { font-size: 17px; margin-right: 0; }
         html.phone #btn_share { padding: 6px 2px; }
+        /* the note Share shows under its button for two seconds ("Copied to clipboard!", as on the other pages, which use
+           tippy for it): laid over the page at a fixed place, so that nothing moves */
+        #share_note { display: none; position: fixed; z-index: 1000; max-width: calc(100vw - 12px); box-sizing: border-box; padding: 5px 9px; border-radius: 4px;
+            background: #0f4b92; color: #ffffff; font-size: 14px; line-height: 1.4; pointer-events: none; }
         @media (max-width: 1150px) { #btn_like #like_label { display: none; } #btn_like #like_count { margin-left: 0; } }     /* narrower windows: heart and number */
         @media (max-width: 1050px) { .header_actions .share_long { display: none; } }
         /* "Leave a comment": a pill like the home button, it leads to the comments at the end of the start page */
@@ -504,7 +508,34 @@ function open_feedback() {
 }
 function close_feedback() { $("feedback_modal").classList.add("hidden"); }
 document.addEventListener("keydown", e => { if (e.key === "Escape") close_feedback(); });
-function url_to_clip() { navigator.clipboard.writeText(window.location.href).catch(err => alert("Failed to copy URL: " + err)); }
+// Share copies the address of the page and says so under its button. Where the browser offers no clipboard to scripts
+// (some browsers inside apps), the address is copied by way of a hidden text field; if that fails too, the note says so
+function share_note(text) {
+    let note = $("share_note");
+    if (!note) { note = el("div"); note.id = "share_note"; document.body.appendChild(note); }
+    note.textContent = text;
+    note.style.display = "block";
+    const button = $("btn_share").getBoundingClientRect(), width = note.offsetWidth;
+    note.style.left = Math.max(6, Math.min(window.innerWidth - width - 6, button.left + button.width / 2 - width / 2)) + "px";
+    note.style.top = (button.bottom + 8) + "px";
+    clearTimeout(share_note.timer);
+    share_note.timer = setTimeout(() => { note.style.display = "none"; }, 2000);
+}
+function copy_by_field(text) {
+    const field = document.createElement("textarea");
+    field.value = text; field.setAttribute("readonly", ""); field.style.cssText = "position: fixed; top: 0; left: 0; opacity: 0;";
+    document.body.appendChild(field);
+    let copied = false;
+    try { field.select(); copied = document.execCommand("copy"); } catch (e) {}
+    field.remove();
+    return copied;
+}
+function url_to_clip() {
+    const address = window.location.href;
+    const say = copied => share_note(copied ? "Copied to clipboard!" : "Could not copy: please copy the address from the address bar");
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(address).then(() => say(true), () => say(copy_by_field(address)));
+    else say(copy_by_field(address));
+}
 for (const kind of ["click", "auxclick"]) $("support").addEventListener(kind, e => { if (kind === "click" || e.button === 1) fetch("/gw/index.py?action=donate_click&place=footer", {keepalive: true}).catch(() => {}); });
 get_likes();
 </script>

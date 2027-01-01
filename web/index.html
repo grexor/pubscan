@@ -422,7 +422,7 @@
                 + esc(node.label) + ' and another researcher?"><i class="fas fa-route"></i>How far from another researcher?</a>' : "";
             const onward = '<div class="pub_onward"><a href="https://pubscan.org/"><i class="fas fa-search"></i>Search another researcher</a>' + connect
                 + '<a href="https://pubscan.org/#topics"><i class="fas fa-tags"></i>Browse topics</a>'
-                + '<a href="https://pubscan.org/#about"><i class="fas fa-info-circle"></i>About pubScan</a></div>';
+                + '<a href="https://pubscan.org/about"><i class="fas fa-info-circle"></i>About pubScan</a></div>';
             return affiliation + open + chips + report + similar + onward + "<br>";
         }
 
@@ -3406,7 +3406,7 @@ function swap_pub_mobile() {
 </div>
 <div class="ab_section">
     <h2>Where the data comes from</h2>
-    <p class="ab_lead">Publications, authorship and topics come from <a href="https://openalex.org">OpenAlex</a>, the open catalog of scholarly works. Authors are identified by their <a href="https://orcid.org">ORCID iD</a>, and are shown under the name of their ORCID record. Nothing is collected from users; pubScan needs no account.</p>
+    <p class="ab_lead">Publications, authorship and topics come from <a href="https://openalex.org">OpenAlex</a>, the open catalog of scholarly works. Authors are identified by their <a href="https://orcid.org">ORCID iD</a>, and are shown under the name of their ORCID record. pubScan needs no account and asks for no personal data; how visits are counted is described on the <a href="https://pubscan.org/about">About page</a>.</p>
     <p>pubScan is open source (<a href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL-3.0</a>): the code that extracts the data and serves the networks is on <a href="https://github.com/grexor/pubscan">GitHub</a>. The whole data set is held in memory as compact arrays, which is why a network appears in well under a second.</p>
     <p>pubScan is free and shows no advertising. If it is useful to you, you can <a href="https://buy.stripe.com/cNi6oI2ON1Sb1II0O0e3e01" target="_blank" rel="noopener">support the project</a>: a contribution of any size supports its further development.</p>
 </div>
@@ -3463,6 +3463,7 @@ function swap_pub_mobile() {
             <!-- the pubScan notice: it must stay visible in every copy and modified version (NOTICE.md) -->
             <p><a href="https://pubscan.org" title="What's new: the change log" onclick="return open_changelog();">pubScan v3.5</a> &copy; 2025&ndash;2026 <a href="https://grexor.github.io" target="_grexor">Gregor Rot</a></p>
             <p>Open Source (<a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_agpl" title="Free software under the GNU Affero General Public License, version 3, without any warranty">AGPL-3.0</a>) at <a href="https://github.com/grexor/pubscan" target="_pubscan_github">GitHub</a></p>
+            <p><a href="https://pubscan.org/about">About pubScan</a></p>
         </div>
         <div class="ab_footer_col">
             <h3>Follow and support</h3>

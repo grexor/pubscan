@@ -299,6 +299,7 @@ footer .small { font-size: 12.5px; line-height: 1.45; color: #99a2ad; }
         <!-- the pubScan notice: it must stay visible in every copy and modified version (NOTICE.md) -->
         <p><a href="https://pubscan.org">pubScan</a> &copy; 2025&ndash;2026 <a href="https://grexor.github.io" target="_grexor">Gregor Rot</a></p>
         <p>Open Source (<a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_agpl" title="Free software under the GNU Affero General Public License, version 3, without any warranty">AGPL-3.0</a>) at <a href="https://github.com/grexor/pubscan" target="_pubscan_github">GitHub</a></p>
+        <p><a href="https://pubscan.org/about">About pubScan</a></p>
     </div>
     <div>
         <h3>Follow and support</h3>
@@ -442,7 +443,7 @@ async function find(push) {
         : "Counting publications with up to " + d.limit + " authors with an ORCID iD." + (d.paths.length > 1 ? " These " + d.paths.length + " shortest chains share nobody but the two ends." : "")));
     d.paths.forEach((path, i) => {
         const box = el("section", "path");
-        if (d.paths.length > 1) box.append(el("h2", "", "Chain " + (i + 1)));
+        box.append(el("h2", "", "Chain with " + d.steps + (d.steps === 1 ? " step" : " steps")));
         path.people.forEach((p, k) => { box.append(person_row(p)); if (path.links[k]) box.append(step_row(path.links[k])); });
         out.append(box);
     });

@@ -88,9 +88,12 @@ MAX_TOPIC_AUTHORS = 100          # authors returned for one topic (topic_authors
 MAX_AUTHOR_TOPICS = 100          # terms returned for one author (author_topics)
 MAX_TOPIC_SEARCH = 50            # terms returned for a text (topic_search: the list of the matching topics and keywords of the start page)
 # Which pages search engines are asked to keep (action page). The others are sent as before, to everybody, but marked
-# noindex; openalex/sitemap.py lists none of them. Among the authors only those without a network are marked: an author
-# with no co-author in the data, whose network is a single node (359,462 of the 10.3 million authors, see page()). From
-# 16 December 2026 09:35 to 20:31 every author with fewer than 10 publications was marked (4.7 million, most with a network).
+# noindex; openalex/sitemap.py lists none of them. Among the authors those with a small network are marked: an author
+# with fewer than MIN_INDEX_COAUTHORS co-authors in the data (about 37% of the 10.3 million authors; their pages brought
+# 7% of the visitors from search engines in November and December 2026; see page()). From 16 December 2026 20:31 to
+# 1 January 2027 only the authors without any co-author were marked (a single node: 359,462 authors), and on 16 December
+# from 09:35 to 20:31 every author with fewer than 10 publications (4.7 million, most with a network).
+MIN_INDEX_COAUTHORS = 10   # the page of an author is indexed from this number of co-authors on (the co-authors of the newest 200 publications, as top_coauthors counts them)
 INDEXED_KINDS = {"topic", "subfield"}   # the list of a topic or a subfield is indexed, the list of a keyword is marked noindex
 DONATE_PLACES = ("banner", "footer", "about", "end")   # where on the page a donation link was clicked (donate_click, place=; for the search log)
 START_FROM = ("direct", "site", "author", "topic", "start", "back", "reload")   # where a view of the start page came from (start_view, from=; for the search log)
@@ -1328,9 +1331,9 @@ class TableClass():
         answered with the plain page, marked noindex, and with the status 404 Not Found: a search engine then drops
         the address instead of keeping it as one more copy of the start page. While the data that would tell is not
         loaded the status is 503 (try again later), because nothing is known about the address then. Two kinds of
-        pages are sent whole and with the status 200, but marked noindex as well: the page of an author without a
-        network (no co-author in the data: top_coauthors finds nobody, the network is the single node of the author),
-        and the list of a keyword (an address that no topic or subfield shares)."""
+        pages are sent whole and with the status 200, but marked noindex as well: the page of an author with a small
+        network (fewer than MIN_INDEX_COAUTHORS co-authors in the data, as top_coauthors counts them, down to the single
+        node of an author without any), and the list of a keyword (an address that no topic or subfield shares)."""
         path = urllib.parse.unquote(self.pars.get("path", ""))[:MAX_AUTHOR_LENGTH + 40].strip("/")
         template = page_template()
         head, slots, index = None, None, True
@@ -1364,7 +1367,7 @@ class TableClass():
                             "url": SITE_URL + pages_module.author_path(name, GRAPH.orcid(aid))}
                     shown = pubs[:MAX_PUBS_PER_AUTHOR].tolist()
                     coauthors, n_coauthors = self.top_coauthors(aid, MAX_PAGE_COAUTHORS)
-                    index = n_coauthors > 0   # an author without a co-author in the data has no network to show (a single node): noindex
+                    index = n_coauthors >= MIN_INDEX_COAUTHORS   # an author with fewer co-authors in the data has a small network or none (a single node): noindex
                     if card_module is not None and coauthors:   # the picture a link preview shows: the network of this author (action card)
                         head["image"] = f"{SITE_URL}/card/{GRAPH.orcid(aid)}.png"
                         head["image_alt"] = f"The co-authorship network of {name}"
